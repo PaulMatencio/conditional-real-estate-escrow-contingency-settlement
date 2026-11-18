@@ -47,7 +47,7 @@ function tokens(auth: Auth): string[] {
  * values are never echoed.
  */
 const STALE_TOKEN =
-  'the simulator refused the token in .env.local. It makes new tokens at each start: copy the officer and notary tokens it printed into .env.local (CASP_OFFICER_TOKEN, CASP_NOTARY_TOKEN) and restart the dApp, or start the simulator with the same tokens set in its environment.';
+  'the simulator refused the tokens in .env.local. At each start it makes a new random officer and notary token and prints them, except a token already set in its environment (CASP_OFFICER_TOKEN, CASP_NOTARY_TOKEN), which it uses as is without printing. Put the tokens the simulator really uses into .env.local and restart the dApp (one matching token is enough), or start the simulator from .env.local so both sides share them.';
 
 async function forward(req: NextRequest, path: string[]): Promise<NextResponse> {
   if (!enabled()) return NextResponse.json({ error: 'CASP simulator proxy is disabled in production (set CASP_SIM_ENABLED=1).' }, { status: 404 });

@@ -58,7 +58,7 @@ const ago = (ms: number | undefined) => {
  * and the roles held here. Picking one opens it everywhere (party pages and the admin console). The vault is the
  * registry: names are local, encrypted, and travel to the other parties only inside the encrypted terms packages.
  */
-export function EscrowSwitcher() {
+export function EscrowSwitcher({ compact = false }: { compact?: boolean } = {}) {
   const { t } = useT();
   const path = usePathname() ?? '/';
   const { directory, vaultUnlocked, contractAddress, view, sim, switchEscrow, saveMeta, mode } = useEscrow();
@@ -177,15 +177,32 @@ export function EscrowSwitcher() {
   const caseChip = current ? runs[current.address] : undefined;
 
   return (
-    <div className="relative" ref={box} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
-      <button type="button" className="btn-ghost max-w-[22rem] !py-1.5" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {caseChip && <span className="mono rounded bg-accent/20 px-1.5 text-xs text-accent">{caseChip}</span>}
-        <span className="truncate">{mode === 'simulator' && !current ? t('dir.simulation') : label}</span>
-        {view && contractAddress && <Badge tone={statusTone(view.status)}>{view.status}</Badge>}
-        <ChevronDown size={14} aria-hidden />
-      </button>
+    <div
+      className="relative"
+      ref={box}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) {
+          setOpen(false);
+          e.stopPropagation(); // do not also close the mobile navigation drawer
+        }
+      }}
+    >
+      {compact ? (
+        // Icon-only rail: the full name and status stay in the tooltip / accessible name.
+        <button type="button" className="btn-ghost w-full !px-0 !py-2" aria-haspopup="dialog" aria-expanded={open} aria-label={`${t('dir.title')}: ${mode === 'simulator' && !current ? t('dir.simulation') : label}`} title={mode === 'simulator' && !current ? t('dir.simulation') : label} onClick={() => setOpen(!open)}>
+          <FolderOpen size={18} aria-hidden />
+        </button>
+      ) : (
+        <button type="button" className="btn-ghost w-full min-w-0 !py-1.5" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {caseChip && <span className="mono shrink-0 rounded bg-accent/20 px-1.5 text-xs text-accent">{caseChip}</span>}
+          <span className="min-w-0 flex-1 truncate text-left">{mode === 'simulator' && !current ? t('dir.simulation') : label}</span>
+          {view && contractAddress && <Badge tone={statusTone(view.status)}>{view.status}</Badge>}
+          <ChevronDown size={14} aria-hidden className="shrink-0" />
+        </button>
+      )}
       {open && (
-        <div role="dialog" aria-label={t('dir.title')} className="absolute right-0 z-50 mt-2 w-[min(46rem,calc(100vw-2rem))] space-y-3 rounded-2xl border border-midnight-600 bg-midnight-900 p-4 shadow-glow">
+        // Sidebar: opens to the right of it (md and up) / under the button inside the mobile drawer.
+        <div role="dialog" aria-label={t('dir.title')} className="absolute left-0 top-full z-50 mt-2 w-[calc(100vw-2rem)] max-w-[46rem] space-y-3 rounded-2xl border border-midnight-600 bg-midnight-900 p-4 shadow-glow md:left-full md:top-0 md:ml-4 md:mt-0 md:w-[min(46rem,calc(100vw-18rem))]">
           {!vaultUnlocked && <p className="text-sm text-warn">{t('dir.unlock')}</p>}
           <div className="flex flex-wrap items-center gap-2">
             <label className="relative min-w-48 flex-1">

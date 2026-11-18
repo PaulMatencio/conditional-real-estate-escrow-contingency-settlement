@@ -45,7 +45,7 @@ export function CompatBanner() {
 
   if (!drift && !(incompatible && contractAddress && mode === 'wallet')) return null;
   return (
-    <div className="mx-auto grid max-w-6xl gap-2 px-4 pb-3">
+    <div className="mx-auto grid max-w-6xl gap-2 px-4 pb-3 pt-3">
       {drift && (
         <Alert tone="warn">
           <p className="font-semibold">{t('compat.staleTitle')}</p>
