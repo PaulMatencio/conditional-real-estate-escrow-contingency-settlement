@@ -69,6 +69,11 @@ export async function findRoleKey(vault: Vault, expectedId: string, idOf: (key: 
   return found[0] ?? null;
 }
 
+/** The metadata of an escrow opened by address: unnamed until the vault's owner names it (renameMeta). Names are local only. */
+export function manualMeta(network: string, now: number): EscrowMeta {
+  return { label: '', createdAt: now, source: 'manual', network, lastOpenedAt: now };
+}
+
 /** Writes a name/case/description, by the vault's owner (marks it renamed, so a later package import keeps it). */
 export function renameMeta(current: EscrowMeta | undefined, wire: Partial<WireMeta>, now: number): EscrowMeta {
   const w = normalizeWireMeta(wire);

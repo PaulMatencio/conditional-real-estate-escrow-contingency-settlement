@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { FlaskConical, KeyRound, Lock, Radio, Unlock, WalletCards } from 'lucide-react';
 import { isHex32, bytesToHex, shortHex } from '@/domain/hex';
 import { displayLabel } from '@/domain/escrowMeta';
-import type { RoleKeyMatch } from '@/application/escrowDirectory';
+import { manualMeta, type RoleKeyMatch } from '@/application/escrowDirectory';
 import { ROLE_SLUG, rolesOf, type PartyRole } from '@/domain/roles';
 import { generateSecretKey, roleIdHex, secretKeyFromHex } from '@/infrastructure/crypto/identity';
 import { shieldedKeyToHex } from '@/infrastructure/wallet/providers';
@@ -14,12 +14,13 @@ import type { MessageKey } from '../../i18n/en';
 import { Alert, Badge, Card, Field, Mono, Spinner } from '../ui';
 import { TypedConfirmDialog, fmtTime } from './helpers';
 import { insecureContextMessage } from '@/infrastructure/crypto/aead';
+import { networkConfig } from '@/infrastructure/config/network';
 
 /** FR-WALLET-04: Wallet Mode ⇄ Simulator Mode, the escrow address and the simulator controls. */
 /** `walletNote`: replaces the "connect a wallet" warning on pages that work read-only without one (compliance console). */
 export function ModeBar({ walletNote }: { walletNote?: string } = {}) {
   const { t } = useT();
-  const { mode, setMode, contractAddress, setContractAddress, sim, createSimulation, simFinalize, setSimTime, now, view, vaultUnlocked, busy } = useEscrow();
+  const { mode, setMode, contractAddress, setContractAddress, sim, createSimulation, simFinalize, setSimTime, now, view, vaultUnlocked, busy, saveMeta } = useEscrow();
   const { connector } = useApp();
   const [addr, setAddr] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -52,10 +53,13 @@ export function ModeBar({ walletNote }: { walletNote?: string } = {}) {
                 type="button"
                 className="btn-primary"
                 onClick={() =>
-                  void setContractAddress(addr).then(
-                    () => setErr(null),
-                    (e) => setErr(e.message)
-                  )
+                  void setContractAddress(addr)
+                    // A vault record, so the escrow is listed in the switcher and can be named (names are local).
+                    .then(() => (vaultUnlocked ? saveMeta(addr.trim().toLowerCase().replace(/^0x/, ''), (m) => m ?? manualMeta(networkConfig.networkId, Date.now())) : undefined))
+                    .then(
+                      () => setErr(null),
+                      (e) => setErr(e.message)
+                    )
                 }
               >
                 {t('contract.attachBtn')}

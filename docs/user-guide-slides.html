@@ -342,7 +342,7 @@
         <span class="pill green">ZK Contingency Attestations</span>
         <span class="pill amber">CASP KYC / AML</span>
       </div>
-      <p class="muted small">Nov 17, 2026 · @Paul Matencio &nbsp;|&nbsp; Use <code>←</code> <code>→</code> or <code>Space</code> to navigate · <code>G</code> for slide grid · <code>Ctrl/Cmd + P</code> to export PDF</p>
+      <p class="muted small">Nov 18, 2026 · @Paul Matencio &nbsp;|&nbsp; Use <code>←</code> <code>→</code> or <code>Space</code> to navigate · <code>G</code> for slide grid · <code>Ctrl/Cmd + P</code> to export PDF</p>
     </section>
 
     <!-- 2. Overview & Modes -->
@@ -393,6 +393,34 @@
           <tr><td><strong>Compliance officer</strong></td><td><code>/compliance</code></td><td>Checks KYC &amp; Travel Rule status, broadcasts signed CASP revocations</td></tr>
         </tbody>
       </table>
+    </section>
+
+    <!-- 3b. Navigation & Joining -->
+    <section class="slide" data-title="Navigation & Join">
+      <h2>Navigating the app &amp; joining an escrow</h2>
+      <p class="slide-lead">A left sidebar replaces the top bar, and the <code>/join</code> wizard onboards every role, notary and compliance officer included.</p>
+      <div class="grid-2">
+        <div class="card accent">
+          <h3>Sidebar</h3>
+          <ul>
+            <li><strong>Layout:</strong> logo + escrow switcher on top, page links in the middle, wallet, health, language and theme at the bottom.</li>
+            <li><strong>Collapse</strong> to a 64&nbsp;px icon rail with tooltips; the choice is remembered.</li>
+            <li><strong>Under 768&nbsp;px:</strong> top bar with a menu button opens a drawer.</li>
+            <li><strong>My roles / Other roles:</strong> once the vault holds your key for the escrow, your pages come first. Convenience only; the contract still checks your key.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Join an escrow (<code>/join</code>)</h3>
+          <ul>
+            <li><strong>Steps:</strong> vault &rarr; contract address (+ optional name) &rarr; role &rarr; key &amp; package &rarr; open your page.</li>
+            <li><strong>Buyer, seller, resolver, lender:</strong> role key + terms package, checked against the chain.</li>
+            <li><strong>Notary:</strong> no key; optional custodian copy; ends on <code>/verify/&lt;address&gt;</code>.</li>
+            <li><strong>Compliance:</strong> no key; CASP connection check; ends on <code>/compliance</code>.</li>
+            <li><strong>No key yet?</strong> A banner on the party page links to Join.</li>
+          </ul>
+          <div class="callout small">Escrow names are local to your vault, never on-chain. The notary's locked-funds statement is now translated (en/fr/es).</div>
+        </div>
+      </div>
     </section>
 
     <!-- 4. What Each Person Needs -->
@@ -712,6 +740,7 @@
           <h3>Notary Portal (<code>/verify/&lt;address&gt;</code>)</h3>
           <p class="small muted" style="margin-bottom: 8px;">Read-only, no wallet, no fees. Refreshes every 20 seconds.</p>
           <ul>
+            <li><strong>Onboarding:</strong> sidebar <em>Notary</em> or <em>Join</em> &rarr; Notary; opening <code>/verify/&lt;address&gt;</code> adds the escrow to your vault and makes it current.</li>
             <li><strong>Custodian role:</strong> Holds no role key (cannot act). Imports <code>terms-for-custodian.json</code> to back up terms and restore to parties who lost their vault.</li>
             <li><strong>Openings &amp; reports:</strong> <em>Load opening</em> (one private term each), <em>Verify the amounts now</em> as custodian, parties' KYC attestations (sealed to you or with a passphrase; optional), and attestors' report bundles, all checked against on-chain commitments.</li>
             <li><strong>Checklist before the deed:</strong> status, locked funds, price, contingencies, KYC, cooling-off, then the certificate in the same visit.</li>
@@ -722,6 +751,7 @@
           <h3>Compliance Officer (<code>/compliance</code>)</h3>
           <p class="small muted" style="margin-bottom: 8px;">Talks to CASP via server-side <code>/api/casp/*</code> proxy (tokens stay in <code>.env.local</code>).</p>
           <ul>
+            <li><strong>Onboarding:</strong> <em>Join</em> &rarr; Compliance checks the CASP connection, then opens the console. The token stays in <code>.env.local</code>.</li>
             <li><strong>Inspect KYC (no wallet needed):</strong> Verifies CASP connection, whitelisted issuer keys, attestation status, and Travel Rule records.</li>
             <li><strong>Revocations:</strong> Enter <code>kycRef</code> + reason → <strong>Request signed revocation</strong> (or import file) → <strong>Broadcast on-chain</strong> (anyone can send; contract checks CASP signature).</li>
             <li><strong>Effect:</strong> Revoked seller KYC or issuer key blocks <strong>Release to seller</strong> until renewed.</li>
@@ -805,7 +835,7 @@
     <div class="controls-right">
       <button class="nav-btn" id="gridBtn" title="Slide overview (G)">Grid (G)</button>
       <button class="nav-btn" id="prevBtn">← Prev</button>
-      <span id="counter">1 / 16</span>
+      <span id="counter">1 / 17</span>
       <button class="nav-btn" id="nextBtn">Next →</button>
     </div>
   </footer>

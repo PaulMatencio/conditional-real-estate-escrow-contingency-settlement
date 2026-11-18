@@ -1,6 +1,6 @@
 # Real-estate escrow dApp — User guide
 
-Nov 17, 2026 · @Paul Matencio
+Nov 18, 2026 · @Paul Matencio
 
 ## Before you start
 
@@ -36,6 +36,46 @@ The dApp runs one real-estate escrow on the Midnight preview network: the buyer 
 - **Simulator Mode** = the compiled contract running inside the browser, with no wallet, no fees and a movable clock. Use it to rehearse a whole escrow in minutes: **Create simulated escrow** on any party page sets up every role in one vault.
 
 Every action button checks its preconditions first. A disabled button shows why underneath it (wrong phase, deadline passed, missing key or terms).
+
+## Navigating the app and joining an escrow
+
+The app has a left sidebar instead of a top bar, and a **Join an escrow** wizard (`/join`) that takes any role, the notary and compliance officer included, from an address to its page.
+
+### The sidebar
+
+- **Layout:** logo and escrow switcher at the top, page links in the middle, wallet, health, language and theme at the bottom. The page content scrolls on its own.
+- **Collapse:** the arrow at the bottom shrinks the sidebar to a 64 px icon rail; hover an icon for its name. The choice is remembered in your browser.
+- **Small screens (under 768 px):** a top bar with a menu button opens the sidebar as a drawer. Escape or a tap outside closes it.
+
+### My roles and Other roles
+
+Once your vault holds a key for the current escrow, the sidebar lists **My roles** first and puts the other pages under **Other roles**. With an empty or locked vault, or an escrow you hold nothing for, every page is listed as before. Hiding pages is a convenience, not security: any page still opens by its address, and the contract checks your role key on every action.
+
+### Join an escrow
+
+Open **Join** in the sidebar and follow the steps: unlock or create the vault, paste the **contract address** and attach it (give it a name if you like), pick your role, then import what that role needs. Each step shows a check when done, and the last one links to your page.
+
+| Role | What the wizard asks | Ends on |
+| --- | --- | --- |
+| Buyer, seller, resolver | Your **role key** and your `terms-for-<role>.json` package. The key must match the role id on-chain and the package must match the commitments | Your role page |
+| Lender | Role key, plus the lender package when there is a loan | Lender page |
+| Inspector, title agent | Role key only | Role page |
+| Notary | No key. Optionally the custodian copy `terms-for-custodian.json`. The vault is optional | `/verify/<address>` |
+| Compliance officer | No key. The wizard checks the CASP connection (token in `.env.local`). The vault is optional | `/compliance` |
+
+If your vault holds a key made for another escrow, the wizard offers to reuse it in one click.
+
+### Missing role key banner
+
+On a party page in Wallet Mode, with the vault unlocked and an escrow open but no key for that role, a warning banner links straight to **Join**.
+
+### Escrow names stay on your device
+
+Loading an address (on Join, on a party page, or by opening `/verify/<address>`) adds the escrow to your vault, so it appears in the switcher, and opening `/verify/<address>` makes it the current escrow on every page. A manually added escrow has no name until you type one on Join or in the switcher. Names are local metadata: they travel only inside the encrypted packages, never on-chain.
+
+### Language
+
+The notary's *Locked funds* statement is now translated too (English, French, Spanish), like the rest of the portal.
 
 ## The escrow at a glance
 
@@ -144,7 +184,7 @@ Each escrow keeps the contract version it was deployed with, and the dApp keeps 
 
 - Loan deals, the cooling-off period and everything else work the same in both.
 - **Unsupported versions:** an escrow deployed with a version this dApp no longer supports shows the banner *This escrow uses an unsupported contract version* and an *unsupported contract* badge in the switcher, with **Archive** and the explorer link. Other escrows and your vault data are not affected.
-- **Several escrows:** the switcher in the header lists the escrows in your vault. Their names, test cases and token decimals are kept only in your vault and the encrypted packages, never on-chain.
+- **Several escrows:** the switcher at the top of the sidebar lists the escrows in your vault. Their names, test cases and token decimals are kept only in your vault and the encrypted packages, never on-chain.
 
 ## Cooling-off period
 
@@ -463,7 +503,7 @@ The notary verifies the escrow independently and keeps the custodian copy of the
 
 ### Open the escrow
 
-Open **Notary** in the menu, paste the **contract address** and click **Verify**. The page `/verify/<address>` refreshes every 20 seconds and shows the status, deadlines, contingencies, commitments and compliance anchors.
+Open **Notary** in the sidebar (or pick Notary in Join an escrow), paste the **contract address** and click **Verify**. The page `/verify/<address>` refreshes every 20 seconds and shows the status, deadlines, contingencies, commitments and compliance anchors.
 
 ### Before closing: become the custodian
 

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FileSearch, Landmark, Printer, Stamp } from 'lucide-react';
+import { manualMeta } from '@/application/escrowDirectory';
 import { buildCertificate, lockedFundsParts } from '@/application/notaryService';
 import { openingLabel, verifyOpening } from '@/application/termsService';
 import { friendlyMessage } from '@/domain/errors';
@@ -32,7 +33,7 @@ type Verdict = { label: string; ok: boolean; detail: string };
 export function NotaryPortal({ address }: { address?: string }) {
   const { t } = useT();
   const router = useRouter();
-  const { sim, identities } = useEscrow();
+  const { sim, identities, mode, contractAddress, setContractAddress, vaultUnlocked, saveMeta } = useEscrow();
   const [input, setInput] = useState(address ?? '');
   const [view, setView] = useState<EscrowView | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -57,6 +58,22 @@ export function NotaryPortal({ address }: { address?: string }) {
     const id = setInterval(() => void load(), 20_000);
     return () => clearInterval(id);
   }, [load]);
+
+  // The escrow in the URL becomes the current one everywhere (the sidebar switcher shows it), with a vault record so it
+  // can be named locally. Not in Simulator Mode, where the current escrow is the running simulation.
+  useEffect(() => {
+    if (!address || mode !== 'wallet') return;
+    const a = address.toLowerCase();
+    void (async () => {
+      try {
+        if (contractAddress !== a) await setContractAddress(a);
+        if (vaultUnlocked) await saveMeta(a, (m) => m ?? manualMeta(networkConfig.networkId, Date.now()));
+      } catch {
+        /* the portal reads the escrow itself; the switcher just keeps its previous escrow */
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address, mode, vaultUnlocked]);
 
   const now = BigInt(sim && view && sim.contractAddress === view.contractAddress ? sim.time : Math.floor(Date.now() / 1000));
   const add = (v: Verdict) => setVerdicts((x) => [v, ...x]);

@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
-import type { PartyRole } from '@/domain/roles';
+import Link from 'next/link';
+import { ROLE_SLUG, type PartyRole } from '@/domain/roles';
 import { isAttestorRole } from '@/domain/assignment';
 import { useEscrow } from '../../providers/EscrowProvider';
 import { useT, type MessageKey } from '../../i18n';
@@ -32,7 +33,7 @@ import { VaultBackupSection, backupEscrows } from '../vault/VaultBackup';
  */
 export function PartyWorkspace({ role: initial }: { role: Exclude<PartyRole, 'admin'> }) {
   const { t } = useT();
-  const { view, now, error, setError, vaultUnlocked, contractAddress, setContractAddress, mode } = useEscrow();
+  const { view, now, error, setError, vaultUnlocked, contractAddress, setContractAddress, mode, roleKey } = useEscrow();
   const { progress } = useApp();
   const [role, setRole] = useState<PartyRole>(initial);
   // Contract v2: in a loan-financed escrow the lender deposits the loan instead of attesting.
@@ -57,6 +58,14 @@ export function PartyWorkspace({ role: initial }: { role: Exclude<PartyRole, 'ad
       />
       <ModeBar walletNote={t('readOnly.note')} />
       <ReadOnlyNotice />
+      {vaultUnlocked && contractAddress && mode === 'wallet' && !roleKey(initial) && (
+        <Alert tone="warn">
+          {t('join.noKey').replace('{role}', t(`nav.${ROLE_SLUG[initial]}` as MessageKey).toLocaleLowerCase())}{' '}
+          <Link href="/join" className="underline">
+            {t('join.goJoin')}
+          </Link>
+        </Alert>
+      )}
       {error && (
         <Alert tone="bad" onClose={() => setError(null)}>
           {error}
