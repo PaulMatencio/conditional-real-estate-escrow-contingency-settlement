@@ -60,32 +60,72 @@ export interface NotaryCertificate {
   disclaimer: string;
 }
 
-export function lockedFundsStatement(v: EscrowView): { locked: boolean; statement: string } {
+/** Language-neutral pieces of the locked-funds statement: the portal translates each one, the JSON certificate keeps English. */
+export type LockedFundsCode =
+  | 'lockedLoan'
+  | 'lockedCash'
+  | 'loanHeld'
+  | 'topUpHeld'
+  | 'loanMissing'
+  | 'heldBack'
+  | 'forfeitedWithdrew'
+  | 'forfeitedLoan'
+  | 'withdrawn'
+  | 'withdrawnPenaltyHeld'
+  | 'withdrawnRefunded'
+  | 'secondBack'
+  | 'closed'
+  | 'none';
+export interface LockedFundsPart {
+  code: LockedFundsCode;
+  /** Ledger status, for the codes whose sentence names it. */
+  status?: string;
+}
+
+export function lockedFundsParts(v: EscrowView): { locked: boolean; parts: LockedFundsPart[] } {
   const f = v.financing;
   const loan = f.mode === 'Deposited';
-  const second = f.loanHeld && !f.secondCoinPaid ? ' The lender\'s loan coin (exactly the committed loan amount) is held too.' : f.topUpHeld && !f.secondCoinPaid ? ' The buyer\'s top-up coin (exactly the committed loan amount) is held too.' : '';
+  const second: LockedFundsPart[] = f.loanHeld && !f.secondCoinPaid ? [{ code: 'loanHeld' }] : f.topUpHeld && !f.secondCoinPaid ? [{ code: 'topUpHeld' }] : [];
+  const back: LockedFundsPart[] = second.length ? [{ code: 'secondBack' }] : [];
   if (fundsLocked(v)) {
-    const what = loan ? 'the committed buyer deposit' : 'the committed amount (the whole price in a cash deal)';
-    const missing = loan && !f.loanHeld && !f.topUpHeld ? ' The loan amount is not deposited yet: the seller cannot be paid until it is (by the lender, or by the buyer as a top-up).' : '';
-    return {
-      locked: true,
-      statement: `The contract only accepts deposit coins equal to their committed amounts (ERROR_DEPOSIT_COIN_MISMATCH / ERROR_LOAN_COIN_MISMATCH / ERROR_TOPUP_COIN_MISMATCH otherwise). Status ${v.status} with nothing paid out proves ${what} is locked in the contract.${second}${missing}`
-    };
+    const missing: LockedFundsPart[] = loan && !f.loanHeld && !f.topUpHeld ? [{ code: 'loanMissing' }] : [];
+    return { locked: true, parts: [{ code: loan ? 'lockedLoan' : 'lockedCash', status: v.status }, ...second, ...missing] };
   }
-  if (v.status === 'Refunded' || v.status === 'Expired') return { locked: true, statement: `Funds are still held but are only payable back to whoever deposited them (status ${v.status}).${second}` };
+  if (v.status === 'Refunded' || v.status === 'Expired') return { locked: true, parts: [{ code: 'heldBack', status: v.status }, ...second] };
   if (v.status === 'Forfeited') {
-    return v.coolingOff.buyerWithdrew
-      ? { locked: true, statement: `The buyer withdrew after the cooling-off period (or with none): the buyer deposit is payable only to the seller.${second ? ' Any loan or top-up coin goes back to whoever deposited it.' : ''}` }
-      : { locked: true, statement: 'The loan was lost, the loan refusal refund term is off and the buyer did not replace the loan before the closing deadline: the buyer deposit is payable only to the seller.' };
+    return { locked: true, parts: v.coolingOff.buyerWithdrew ? [{ code: 'forfeitedWithdrew' }, ...back] : [{ code: 'forfeitedLoan' }] };
   }
   if (v.status === 'Withdrawn') {
-    return {
-      locked: true,
-      statement: `The buyer withdrew inside the cooling-off period: the buyer deposit minus the committed penalty is payable only to the buyer, and the penalty only to the seller.${v.financing.buyerCoinPaid ? (v.coolingOff.penaltyDue && !v.coolingOff.penaltyPaid ? ' The buyer was refunded; the penalty is still held for the seller.' : ' The buyer was refunded.') : ''}${second ? ' Any loan or top-up coin goes back to whoever deposited it.' : ''}`
-    };
+    const refund: LockedFundsPart[] = v.financing.buyerCoinPaid ? [{ code: v.coolingOff.penaltyDue && !v.coolingOff.penaltyPaid ? 'withdrawnPenaltyHeld' : 'withdrawnRefunded' }] : [];
+    return { locked: true, parts: [{ code: 'withdrawn' }, ...refund, ...back] };
   }
-  if (v.status === 'Closed') return { locked: false, statement: 'Funds were disbursed; the escrow is closed.' };
-  return { locked: false, statement: `No funds are locked (status ${v.status}).` };
+  if (v.status === 'Closed') return { locked: false, parts: [{ code: 'closed' }] };
+  return { locked: false, parts: [{ code: 'none', status: v.status }] };
+}
+
+const STATEMENT_EN: Record<LockedFundsCode, (status: string) => string> = {
+  lockedLoan: (s) =>
+    `The contract only accepts deposit coins equal to their committed amounts (ERROR_DEPOSIT_COIN_MISMATCH / ERROR_LOAN_COIN_MISMATCH / ERROR_TOPUP_COIN_MISMATCH otherwise). Status ${s} with nothing paid out proves the committed buyer deposit is locked in the contract.`,
+  lockedCash: (s) =>
+    `The contract only accepts deposit coins equal to their committed amounts (ERROR_DEPOSIT_COIN_MISMATCH / ERROR_LOAN_COIN_MISMATCH / ERROR_TOPUP_COIN_MISMATCH otherwise). Status ${s} with nothing paid out proves the committed amount (the whole price in a cash deal) is locked in the contract.`,
+  loanHeld: () => "The lender's loan coin (exactly the committed loan amount) is held too.",
+  topUpHeld: () => "The buyer's top-up coin (exactly the committed loan amount) is held too.",
+  loanMissing: () => 'The loan amount is not deposited yet: the seller cannot be paid until it is (by the lender, or by the buyer as a top-up).',
+  heldBack: (s) => `Funds are still held but are only payable back to whoever deposited them (status ${s}).`,
+  forfeitedWithdrew: () => 'The buyer withdrew after the cooling-off period (or with none): the buyer deposit is payable only to the seller.',
+  forfeitedLoan: () => 'The loan was lost, the loan refusal refund term is off and the buyer did not replace the loan before the closing deadline: the buyer deposit is payable only to the seller.',
+  withdrawn: () => 'The buyer withdrew inside the cooling-off period: the buyer deposit minus the committed penalty is payable only to the buyer, and the penalty only to the seller.',
+  withdrawnPenaltyHeld: () => 'The buyer was refunded; the penalty is still held for the seller.',
+  withdrawnRefunded: () => 'The buyer was refunded.',
+  secondBack: () => 'Any loan or top-up coin goes back to whoever deposited it.',
+  closed: () => 'Funds were disbursed; the escrow is closed.',
+  none: (s) => `No funds are locked (status ${s}).`
+};
+
+/** English statement (the JSON certificate). The notary portal renders `lockedFundsParts` through the i18n dictionaries instead. */
+export function lockedFundsStatement(v: EscrowView): { locked: boolean; statement: string } {
+  const { locked, parts } = lockedFundsParts(v);
+  return { locked, statement: parts.map((p) => STATEMENT_EN[p.code](p.status ?? '')).join(' ') };
 }
 
 /** The refund term: from the ledger once the loan was lost, else from a verified loanTerms opening. */

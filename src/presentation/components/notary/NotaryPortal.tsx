@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FileSearch, Landmark, Printer, Stamp } from 'lucide-react';
-import { buildCertificate, lockedFundsStatement } from '@/application/notaryService';
+import { buildCertificate, lockedFundsParts } from '@/application/notaryService';
 import { openingLabel, verifyOpening } from '@/application/termsService';
 import { friendlyMessage } from '@/domain/errors';
 import type { EscrowView } from '@/domain/escrowView';
@@ -132,7 +132,7 @@ export function NotaryPortal({ address }: { address?: string }) {
           <div className="space-y-4">
             <Card title={t('notary.locked')} icon={<Stamp size={16} aria-hidden />}>
               {(() => {
-                const l = lockedFundsStatement(view);
+                const l = lockedFundsParts(view);
                 const amountOf = (k: 'price' | 'amount' | 'lenderShare') => {
                   const o = openings.find((x) => x.kind === k);
                   return o && 'amount' in o ? formatAmount(o.amount, decimalsOf(o.decimals)) : null;
@@ -146,7 +146,7 @@ export function NotaryPortal({ address }: { address?: string }) {
                 ];
                 return (
                   <>
-                    <Alert tone={l.locked ? 'ok' : 'warn'}>{l.statement}</Alert>
+                    <Alert tone={l.locked ? 'ok' : 'warn'}>{l.parts.map((p) => t(`notary.lock.${p.code}` as MessageKey).replace('{status}', p.status ?? '')).join(' ')}</Alert>
                     {lines.map(([k, v]) => v !== null && <Alert key={k} tone="ok">{t(k)}: {v} {view.escrowTicker}</Alert>)}
                     {cool && cool.kind === 'coolingOff' && (
                       <Alert tone="ok">
