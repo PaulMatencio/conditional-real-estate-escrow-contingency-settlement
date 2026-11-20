@@ -11,6 +11,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { networkConfig } from '@/infrastructure/config/network';
 
 export const dynamic = 'force-dynamic';
+// Some indexer queries are heavy (the full coin-tree state of a block, used to derive a coin's index when the indexer
+// gives no range): allow them 2 minutes instead of failing at 30 s with a 502.
+export const maxDuration = 120;
+
+const TIMEOUT_MS = 110_000;
 
 const MAX_BODY = 64 * 1024;
 
@@ -24,17 +29,26 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch {
     return NextResponse.json({ errors: [{ message: 'Invalid JSON' }] }, { status: 400 });
   }
+  const started = Date.now();
+  // Public query text only (never variables or headers): enough to see which query is slow.
+  const label = (JSON.parse(body) as { query: string }).query.replace(/\s+/g, ' ').slice(0, 80);
   try {
     const res = await fetch(networkConfig.indexer, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: req.headers.get('accept') ?? 'application/json' },
       body,
       cache: 'no-store',
-      signal: AbortSignal.timeout(30_000)
+      signal: AbortSignal.timeout(TIMEOUT_MS)
     });
     const text = await res.text();
+    if (Date.now() - started > 5_000) console.warn(`[indexer proxy] slow query (${Date.now() - started} ms, HTTP ${res.status}): ${label}`);
     return new NextResponse(text, { status: res.status, headers: { 'content-type': res.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store' } });
   } catch (e) {
-    return NextResponse.json({ errors: [{ message: `Indexer not reachable (${(e as Error).message})` }] }, { status: 502 });
+    const timedOut = (e as Error).name === 'TimeoutError';
+    console.warn(`[indexer proxy] ${timedOut ? 'timeout' : 'failed'} after ${Date.now() - started} ms: ${label}`);
+    return NextResponse.json(
+      { errors: [{ message: timedOut ? `Indexer too slow: no answer within ${TIMEOUT_MS / 1000} s` : `Indexer not reachable (${(e as Error).message})` }] },
+      { status: timedOut ? 504 : 502 }
+    );
   }
 }

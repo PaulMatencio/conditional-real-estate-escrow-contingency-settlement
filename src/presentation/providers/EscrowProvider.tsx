@@ -6,7 +6,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { IDENTITY_RECORD, type CallReceipt, type CircuitArgs, type EscrowPartyGateway, type VaultRecord } from '@/application/partyPorts';
-import { runPartyAction, finalizeBlockers, trackVault } from '@/application/partyService';
+import { runPartyAction, finalizeBlockers, trackVault, trackSecondCoin } from '@/application/partyService';
 import { createTermsPackage, lenderPackageOf } from '@/application/termsService';
 import { deployedMeta, findRoleKey, listDirectory, withPackageMeta, type RoleKeyMatch } from '@/application/escrowDirectory';
 import type { DirectoryEntry, EscrowMeta } from '@/domain/escrowMeta';
@@ -30,7 +30,7 @@ import { migratePlaintextAdminKey, migratePlaintextAuthorityKeys, sharedVault, v
 import { LocalStorageStore } from '@/infrastructure/storage/kv';
 import { sharedTxLog } from '@/infrastructure/storage/txLogStore';
 import { networkConfig } from '@/infrastructure/config/network';
-import { createWalletProviders, type AppProviders } from '@/infrastructure/wallet/providers';
+import { createWalletProviders, shieldedKeyToHex, type AppProviders } from '@/infrastructure/wallet/providers';
 import { activeSink } from '@/application/deployProgress';
 import { useApp } from './AppProvider';
 
@@ -106,6 +106,12 @@ interface EscrowCtx {
   casp: HttpCaspGateway;
   /** Resolves to the vault coin index found, or throws why it could not be found. */
   trackVaultIndex: (depositTxHash?: string) => Promise<string>;
+  /** Locate the loan (or top-up) coin's index, from its deposit transaction (found on-chain when no hash is given). */
+  trackSecondIndex: (depositTxHash?: string) => Promise<string>;
+  /** Save a payee's shielded encryption public key (hex or mn_shield-epk_…) under its committed coin key. */
+  setPayeeEncryptionKey: (coinKey: string, encryptionKey: string) => Promise<void>;
+  /** The connected wallet's own shielded encryption public key (hex), to give to whoever pays it. */
+  myEncryptionKey: () => Promise<string | null>;
   // escrow directory (the vault is the registry)
   /** Every escrow this vault holds a record for, with its name and the roles held here. Empty while locked. */
   directory: DirectoryEntry[];
@@ -317,8 +323,9 @@ export function EscrowProvider({ children }: { children: ReactNode }) {
     if (!session) throw new Error('Connect a wallet (Lace or 1AM) for Wallet Mode, or switch to Simulator Mode.');
     providersRef.current ??= await createWalletProviders(session, prefs, activeSink);
     gwRef.current ??= new PartyGateway(contractAddress, providersRef.current, session, record.meta?.contractVersion ?? null);
+    gwRef.current.setPayeeEncryptionKeys(record.payeeEncryptionKeys ?? {});
     return gwRef.current;
-  }, [mode, sim, contractAddress, session, prefs, record.terms, record.meta?.contractVersion]);
+  }, [mode, sim, contractAddress, session, prefs, record.terms, record.meta?.contractVersion, record.payeeEncryptionKeys]);
 
   const readOnly = mode === 'wallet' && !!contractAddress && !session;
   const [publicRead, setPublicRead] = useState<{ slow: boolean; error: string | null }>({ slow: false, error: null });
@@ -481,6 +488,38 @@ export function EscrowProvider({ children }: { children: ReactNode }) {
     },
     [gateway, record, updateRecord, mode, session]
   );
+
+  const trackSecondIndex = useCallback(
+    async (depositTxHash?: string): Promise<string> => {
+      if (mode === 'wallet' && !session) throw new Error('Connect a wallet to locate the coin (it reads the coin tree through your wallet\'s providers).');
+      if (!view) throw new Error('The escrow is not loaded yet.');
+      const kind = view.financing.loanHeld ? 'loan' : view.financing.topUpHeld ? 'topup' : null;
+      if (!kind) throw new Error('This escrow holds no loan or top-up coin.');
+      const gw = await gateway();
+      const hash = depositTxHash?.trim().toLowerCase().replace(/^0x/, '') || undefined;
+      const base = hash ? { ...record, secondCoin: { kind, txHash: hash } as NonNullable<typeof record.secondCoin> } : record;
+      const next = await trackSecondCoin({ gateway: gw, crypto: termsCrypto, record: base }, view, { strict: true });
+      const index = next.secondCoin?.kind === kind ? next.secondCoin.index : undefined;
+      if (index === undefined) throw new Error('Coin index not found. Check the deposit transaction hash, or enter the index the depositor sees.');
+      await updateRecord(() => next);
+      return index;
+    },
+    [gateway, record, view, updateRecord, mode, session]
+  );
+
+  const setPayeeEncryptionKey = useCallback(
+    async (coinKey: string, encryptionKey: string): Promise<void> => {
+      const hex = shieldedKeyToHex(encryptionKey.trim(), 'encryption', networkConfig.networkId);
+      await updateRecord((r) => ({ ...r, payeeEncryptionKeys: { ...r.payeeEncryptionKeys, [coinKey.toLowerCase()]: hex } }));
+    },
+    [updateRecord]
+  );
+
+  const myEncryptionKey = useCallback(async (): Promise<string | null> => {
+    if (mode !== 'wallet' || !session) return null;
+    const gw = await gateway();
+    return gw.walletEncryptionKey ? gw.walletEncryptionKey() : null;
+  }, [gateway, mode, session]);
 
   /** Simulator Mode: a ready-to-use escrow with every role key in the vault and the live CASP simulator whitelisted. */
   const createSimulation = useCallback(
@@ -652,6 +691,9 @@ export function EscrowProvider({ children }: { children: ReactNode }) {
     timeline,
     casp,
     trackVaultIndex,
+    trackSecondIndex,
+    setPayeeEncryptionKey,
+    myEncryptionKey,
     directory,
     refreshDirectory,
     switchEscrow,

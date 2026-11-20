@@ -103,6 +103,10 @@ export interface EscrowPartyGateway {
   coinPublicKey(): Promise<string | null>;
   /** FR-WALLET-06: shielded balance of a token type, if the wallet reports it. */
   shieldedBalance(color: string): Promise<bigint | null>;
+  /** Wallet Mode: encryption keys of payees other than the connected wallet (coin public key → encryption public key, hex). */
+  setPayeeEncryptionKeys?(keys: Record<string, string>): void;
+  /** Wallet Mode: the connected wallet's shielded encryption public key (hex), to hand to whoever pays it. */
+  walletEncryptionKey?(): Promise<string | null>;
 }
 
 // ------------------------------------------------------------------ CASP
@@ -156,6 +160,8 @@ export interface VaultRecord {
   lenderTerms?: LenderPackage;
   /** v2: where the second coin (loan or buyer top-up) sits, once deposited: needed by refunds, withdrawals and the release. */
   secondCoin?: { kind: 'loan' | 'topup'; index?: string; txHash?: string };
+  /** Shielded encryption public keys (64 hex) of payees, by their committed coin public key: a payout to a wallet other than the connected one is encrypted to it. Public material, not secret. */
+  payeeEncryptionKeys?: Record<string, string>;
   /** Cooling-off: the penalty coin the withdrawal refund left in the contract (read from that transaction). */
   penaltyCoin?: { index?: string; txHash?: string };
   /** Attestors: the admin's assignment notice for this escrow (role, role id, deadlines, name). */

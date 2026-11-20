@@ -68,13 +68,20 @@ export function FundingPanel() {
  */
 function VaultTracking() {
   const { t } = useT();
-  const { record, trackVaultIndex, updateRecord } = useEscrow();
+  const { record, view, trackVaultIndex, trackSecondIndex, updateRecord, setPayeeEncryptionKey, myEncryptionKey } = useEscrow();
+  const [encDraft, setEncDraft] = useState<Record<string, string>>({});
+  const [myEnc, setMyEnc] = useState<string | null>(null);
+  const [secondManual, setSecondManual] = useState('');
+  const [secondTx, setSecondTx] = useState('');
+  const [secondBusy, setSecondBusy] = useState(false);
   const [tx, setTx] = useState('');
   const [manual, setManual] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const pkg = record.terms;
   if (!pkg) return null;
+  // Loan deal: the lender's loan coin (or the buyer's top-up) is a second coin with its own index.
+  const secondKind: 'loan' | 'topup' | null = view?.financing.loanHeld ? 'loan' : view?.financing.topUpHeld ? 'topup' : null;
   const locate = async () => {
     setBusy(true);
     setMsg(null);
@@ -86,6 +93,19 @@ function VaultTracking() {
       setMsg({ tone: 'bad', text: friendlyMessage(e) });
     } finally {
       setBusy(false);
+    }
+  };
+  const locateSecond = async () => {
+    setSecondBusy(true);
+    setMsg(null);
+    try {
+      const index = await trackSecondIndex(secondTx.trim() || undefined);
+      setMsg({ tone: 'ok', text: t('fund.located').replace('{index}', index) });
+      setSecondTx('');
+    } catch (e) {
+      setMsg({ tone: 'bad', text: friendlyMessage(e) });
+    } finally {
+      setSecondBusy(false);
     }
   };
   return (
@@ -110,6 +130,75 @@ function VaultTracking() {
           >
             {t('fund.setIndex')}
           </button>
+        </div>
+      </div>
+      {secondKind && (
+        <div className="mt-3">
+          <p className="mb-2 text-sm text-slate-300">
+            {t(secondKind === 'loan' ? 'fund.secondLoan' : 'fund.secondTopUp')}: <strong>{record.secondCoin?.kind === secondKind ? (record.secondCoin.index ?? '—') : '—'}</strong>
+          </p>
+          <div className="mb-2 flex gap-2 sm:w-1/2">
+            <input className="input mono" placeholder={t('fund.secondTx')} aria-label={t('fund.secondTx')} value={secondTx} onChange={(e) => setSecondTx(e.target.value)} />
+            <button type="button" className="btn-ghost" disabled={secondBusy} onClick={() => void locateSecond()}>
+              {secondBusy && <Spinner />} {t('fund.trackSecond')}
+            </button>
+          </div>
+          <div className="flex gap-2 sm:w-1/2">
+            <input className="input" inputMode="numeric" placeholder={t('fund.manualIndex')} aria-label={t('fund.secondIndex')} value={secondManual} onChange={(e) => setSecondManual(e.target.value)} />
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={!/^\d+$/.test(secondManual)}
+              onClick={() =>
+                void updateRecord((r) => ({ ...r, secondCoin: { kind: secondKind, txHash: r.secondCoin?.kind === secondKind ? r.secondCoin.txHash : undefined, index: secondManual } })).then(() => setSecondManual(''))
+              }
+            >
+              {t('fund.setIndex')}
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="mt-3">
+        <p className="mb-1 text-sm text-slate-300">{t('fund.encTitle')}</p>
+        <p className="mb-2 text-xs text-slate-500">{t('fund.encHint')}</p>
+        {(
+          [
+            ['seller', 'fund.encSeller', pkg.terms.sellerPayout],
+            ['buyer', 'fund.encBuyer', pkg.terms.buyerPayout],
+            ...(secondKind === 'loan' ? [['lender', 'fund.encLender', pkg.terms.lenderPayout] as const] : [])
+          ] as const
+        ).map(([who, label, coinKey]) => {
+          const have = record.payeeEncryptionKeys?.[coinKey.toLowerCase()];
+          const draft = encDraft[who] ?? '';
+          return (
+            <div key={who} className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="w-20 text-sm text-slate-300">{t(label)}</span>
+              <span className="mono text-xs text-slate-500">{shortHex(coinKey)}</span>
+              <span className="mono text-xs">{have ? `✓ ${shortHex(have)}` : '—'}</span>
+              <input className="input mono sm:w-72" placeholder={t('fund.encPlaceholder')} aria-label={t(label)} value={draft} onChange={(e) => setEncDraft((d) => ({ ...d, [who]: e.target.value }))} />
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={!draft.trim()}
+                onClick={() =>
+                  void setPayeeEncryptionKey(coinKey, draft)
+                    .then(() => {
+                      setEncDraft((d) => ({ ...d, [who]: '' }));
+                      setMsg({ tone: 'ok', text: t('fund.encSaved') });
+                    })
+                    .catch((e) => setMsg({ tone: 'bad', text: friendlyMessage(e) }))
+                }
+              >
+                {t('fund.setIndex')}
+              </button>
+            </div>
+          );
+        })}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn-ghost" onClick={() => void myEncryptionKey().then(setMyEnc).catch(() => setMyEnc(null))}>
+            {t('fund.encMine')}
+          </button>
+          {myEnc && <span className="mono break-all text-xs text-slate-300">{myEnc}</span>}
         </div>
       </div>
       {msg && (

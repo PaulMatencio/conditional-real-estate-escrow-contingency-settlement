@@ -4,7 +4,7 @@
  * (NFR-01, see wallet/providers.ts). midnight-js executes the circuit locally before it calls the prover, so an
  * assertion failure surfaces at the "build" step without spending proving time (FR-FUND-04).
  */
-import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
+import { findDeployedContract, withContractScopedTransaction } from '@midnight-ntwrk/midnight-js-contracts';
 import { Transaction, ZswapChainState } from '@midnightntwrk/ledger-v9';
 import type { CallMaterial, CallReceipt, CircuitArgs, DepositCircuit, EscrowPartyGateway } from '@/application/partyPorts';
 import { AppError } from '@/domain/errors';
@@ -18,7 +18,7 @@ import { allCircuitIds, makeCompiledContract } from '../contract/compiled';
 import { operationNames, readContractState } from '../contract/chainState';
 import { decodeCompatible, resolveVersion } from '../contract/compat';
 import type { ContractVersion } from '../contract/versions';
-import { maintenanceOf, toEscrowView, type LedgerInput } from '../contract/view';
+import { decodesWith, maintenanceOf, toEscrowView, type LedgerInput } from '../contract/view';
 import type { PrivateInputs } from '../contract/witnesses';
 import { providersFor, type AppProviders } from '../wallet/providers';
 import type { WalletSession } from '../wallet/connector';
@@ -59,6 +59,8 @@ export class PartyGateway implements EscrowPartyGateway {
   private current: PrivateInputs = { secretKey: () => ZERO32 };
   private found: Found | null = null;
   private busy = false;
+  /** Payees other than the connected wallet: coin public key → encryption public key (midnight-js encrypts each payout coin to its recipient). */
+  private payeeKeys = new Map<string, string>();
 
   /** The escrow's contract version, once resolved from the chain (calls, keys and proofs use it). */
   private version: ContractVersion | null = null;
@@ -71,11 +73,21 @@ export class PartyGateway implements EscrowPartyGateway {
     private readonly versionHint: string | null = null
   ) {}
 
+  setPayeeEncryptionKeys(keys: Record<string, string>): void {
+    this.payeeKeys = new Map(Object.entries(keys).map(([k, v]) => [k.toLowerCase(), v.toLowerCase()]));
+  }
+
+  async walletEncryptionKey(): Promise<string | null> {
+    return (await this.providers.walletProvider.getEncryptionPublicKey()) as unknown as string;
+  }
+
   private async open(): Promise<Found> {
     if (this.found) return this.found;
     const have = await AdminGateway.registered(this.providers, this.contractAddress);
     // The escrow's own contract version; an unsupported one is refused clearly, before midnight-js.
-    const version = resolveVersion(this.contractAddress, have, this.versionHint);
+    const st = await readContractState(this.providers.publicDataProvider, this.contractAddress);
+    const probe = st ? (v: ContractVersion) => decodesWith(st.data as unknown as LedgerInput, v.id) : undefined;
+    const version = resolveVersion(this.contractAddress, have, this.versionHint, probe);
     this.version = version;
     const all = allCircuitIds(version);
     const subset = all.every((c) => have.has(c)) ? undefined : all.filter((c) => have.has(c));
@@ -113,7 +125,16 @@ export class PartyGateway implements EscrowPartyGateway {
       const fn = found.callTx[circuit];
       if (!fn) throw new AppError('VALIDATION', `Circuit “${circuit}” is not registered on-chain yet. Ask the admin to register the remaining circuits.`);
       this.current = witnessInputs(ctx);
-      const r = await fn(...contractArgs(circuit, args, ctx));
+      const callArgs = contractArgs(circuit, args, ctx);
+      type Receipt = Awaited<ReturnType<CallTx[string]>>;
+      let r: Receipt;
+      if (this.payeeKeys.size > 0 && this.version) {
+        // A payout to another wallet needs that wallet's encryption key: midnight-js takes it from the options of a scoped transaction.
+        const scoped = withContractScopedTransaction as unknown as (p: unknown, run: (txCtx: unknown) => Promise<void>, o: unknown) => Promise<unknown>;
+        r = (await scoped(providersFor(this.providers, this.version), async (txCtx) => { await fn(txCtx, ...callArgs); }, { additionalCoinEncPublicKeyMappings: this.payeeKeys })) as Receipt;
+      } else {
+        r = await fn(...callArgs);
+      }
       const receipt: CallReceipt = { txId: String(r.public.txId), txHash: r.public.txHash, blockHeight: r.public.blockHeight, blockHash: r.public.blockHash };
       if (DEPOSITS.includes(circuit) && r.public.tx) {
         // midnight-js 5 returns the finalized transaction as an era-tagged handle; decode it with ledger 9.
@@ -129,6 +150,8 @@ export class PartyGateway implements EscrowPartyGateway {
     } catch (e) {
       if (e instanceof AppError) throw e;
       console.error(`[${circuit}] failed`); // NFR-07: never log the error object, it can carry witnesses
+      if (/Unable to resolve encryption public key|unmappable-recipient/.test(e instanceof Error ? e.message : String(e)))
+        throw new AppError('MISSING_MATERIAL', "This payout goes to a wallet other than the connected one, whose encryption key is unknown. Enter that party's shielded encryption key in Vault tracking (Payout encryption keys), or run the action from that party's wallet.");
       throw new AppError('CONTRACT_REJECTED', describeError(e), { cause: e });
     } finally {
       this.current = { secretKey: () => ZERO32 };

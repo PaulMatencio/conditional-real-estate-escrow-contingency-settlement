@@ -191,12 +191,15 @@ export async function runPartyAction<C extends PartyCircuit>(ctx: PartyContext, 
 }
 
 /** v2: locate the second coin (loan or top-up) from its deposit transaction, from any party's browser. */
-export async function trackSecondCoin(ctx: PartyContext, view: EscrowView): Promise<VaultRecord> {
+export async function trackSecondCoin(ctx: PartyContext, view: EscrowView, opts: { strict?: boolean } = {}): Promise<VaultRecord> {
   const f = view.financing;
   if (!f.loanHeld && !f.topUpHeld) return ctx.record;
   const kind = f.loanHeld ? 'loan' : 'topup';
   const known = ctx.record.secondCoin?.kind === kind ? ctx.record.secondCoin : undefined;
-  const index = await ctx.gateway.locateCoinIndex(kind === 'loan' ? 'depositLoan' : 'depositTopUp', known?.txHash ?? null).catch(() => null);
+  const index = await ctx.gateway.locateCoinIndex(kind === 'loan' ? 'depositLoan' : 'depositTopUp', known?.txHash ?? null).catch((e) => {
+    if (opts.strict) throw e;
+    return null;
+  });
   return index === null ? ctx.record : { ...ctx.record, secondCoin: { kind, txHash: known?.txHash, index: index.toString() } };
 }
 
