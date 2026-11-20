@@ -65,7 +65,7 @@ export function wrapText(text: string, width: number, size: number): string[] {
   return out;
 }
 
-export function buildTablePdf(table: PdfTable): Uint8Array {
+export function buildTablePdf(table: PdfTable): Uint8Array<ArrayBuffer> {
   const total = table.widths.reduce((a, b) => a + b, 0);
   const xs = table.widths.map((_, i) => MARGIN + table.widths.slice(0, i).reduce((a, b) => a + b, 0));
   const pages: string[][] = [];
@@ -139,7 +139,8 @@ export function buildTablePdf(table: PdfTable): Uint8Array {
   for (let id = 1; id < objs.length; id++) out += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`;
   out += `trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 
-  const bytes = new Uint8Array(out.length);
+  // An ArrayBuffer-backed array (not ArrayBufferLike), so it is a valid Blob part.
+  const bytes = new Uint8Array(new ArrayBuffer(out.length));
   for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 0xff;
   return bytes;
 }

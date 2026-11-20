@@ -18,7 +18,8 @@ import { networkConfig } from '@/infrastructure/config/network';
 
 /** FR-WALLET-04: Wallet Mode ⇄ Simulator Mode, the escrow address and the simulator controls. */
 /** `walletNote`: replaces the "connect a wallet" warning on pages that work read-only without one (compliance console). */
-export function ModeBar({ walletNote }: { walletNote?: string } = {}) {
+/** `blank`: leave the address field empty instead of showing the current escrow's (an archived escrow's page asks for another). */
+export function ModeBar({ walletNote, blank = false }: { walletNote?: string; blank?: boolean } = {}) {
   const { t } = useT();
   const { mode, setMode, contractAddress, setContractAddress, sim, createSimulation, simFinalize, setSimTime, now, view, vaultUnlocked, busy, saveMeta } = useEscrow();
   const { connector } = useApp();
@@ -28,8 +29,8 @@ export function ModeBar({ walletNote }: { walletNote?: string } = {}) {
   const [simRefund, setSimRefund] = useState(true);
   const [simCool, setSimCool] = useState(false);
   useEffect(() => {
-    if (mode === 'wallet' && contractAddress) setAddr(contractAddress);
-  }, [mode, contractAddress]);
+    if (!blank && mode === 'wallet' && contractAddress) setAddr(contractAddress);
+  }, [mode, contractAddress, blank]);
 
   return (
     <Card>
@@ -55,7 +56,7 @@ export function ModeBar({ walletNote }: { walletNote?: string } = {}) {
                 onClick={() =>
                   void setContractAddress(addr)
                     // A vault record, so the escrow is listed in the switcher and can be named (names are local).
-                    .then(() => (vaultUnlocked ? saveMeta(addr.trim().toLowerCase().replace(/^0x/, ''), (m) => m ?? manualMeta(networkConfig.networkId, Date.now())) : undefined))
+                    .then(() => (vaultUnlocked ? saveMeta(addr.trim().toLowerCase().replace(/^0x/, ''), (m) => (m?.archived ? { ...m, archived: false } : (m ?? manualMeta(networkConfig.networkId, Date.now())))) : undefined))
                     .then(
                       () => setErr(null),
                       (e) => setErr(e.message)

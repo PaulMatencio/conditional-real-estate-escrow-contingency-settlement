@@ -19,6 +19,10 @@ export function rolesOf(r: VaultRecord): string[] {
   return [...roles];
 }
 
+/** The escrow at `address` is archived in this vault's directory (false when it is not listed, or the vault is locked). */
+export const isArchivedEscrow = (directory: readonly DirectoryEntry[], address: string | null | undefined): boolean =>
+  !!address && !!directory.find((e) => e.address === address)?.meta?.archived;
+
 export function entryOf(address: string, r: VaultRecord): DirectoryEntry {
   return { address, meta: r.meta, roles: rolesOf(r), hasTerms: !!r.terms || !!r.custody };
 }

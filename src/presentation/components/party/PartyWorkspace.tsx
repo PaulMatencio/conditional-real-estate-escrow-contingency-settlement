@@ -24,6 +24,8 @@ import { LenderTermsCard, LoanCard } from './LenderPanel';
 import { TopUpCard } from './TopUpCard';
 import { CashFinancingCard } from './CashFinancingCard';
 import { rulesOf } from '@/domain/escrowView';
+import { isArchivedEscrow } from '@/application/escrowDirectory';
+import { OpenEscrowCard } from './OpenEscrowCard';
 import { PenaltyCard, WithdrawCard } from './CoolingOffCard';
 import { VaultBackupSection, backupEscrows } from '../vault/VaultBackup';
 
@@ -33,11 +35,31 @@ import { VaultBackupSection, backupEscrows } from '../vault/VaultBackup';
  */
 export function PartyWorkspace({ role: initial }: { role: Exclude<PartyRole, 'admin'> }) {
   const { t } = useT();
-  const { view, now, error, setError, vaultUnlocked, contractAddress, setContractAddress, mode, roleKey } = useEscrow();
+  const { view, now, error, setError, vaultUnlocked, contractAddress, setContractAddress, mode, roleKey, directory } = useEscrow();
   const { progress } = useApp();
   const [role, setRole] = useState<PartyRole>(initial);
   // Contract v2: in a loan-financed escrow the lender deposits the loan instead of attesting.
   const loanMode = view?.financing.mode === 'Deposited';
+
+  // An archived escrow is over for this page: only the role, the address of the next escrow to load, and the archive.
+  if (vaultUnlocked && isArchivedEscrow(directory, contractAddress)) {
+    return (
+      <main id="main" className="mx-auto max-w-3xl space-y-4 px-4 py-6">
+        <div>
+          <h1 className="text-2xl font-semibold text-white">{t(`page.${initial}.title` as MessageKey)}</h1>
+          <p className="text-sm text-slate-400">{t('archived.hint')}</p>
+        </div>
+        <VaultGate />
+        <ModeBar walletNote={t('readOnly.note')} blank />
+        {error && (
+          <Alert tone="bad" onClose={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
+        <OpenEscrowCard role={initial} />
+      </main>
+    );
+  }
 
   return (
     <main id="main" className="mx-auto max-w-6xl space-y-4 px-4 py-6">

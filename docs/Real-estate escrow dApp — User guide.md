@@ -186,6 +186,7 @@ Each escrow keeps the contract version it was deployed with, and the dApp keeps 
 
 - Loan deals, the cooling-off period and everything else work the same in all three.
 - **Unsupported versions:** an escrow deployed with a version this dApp no longer supports shows the banner *This escrow uses an unsupported contract version* and an *unsupported contract* badge in the switcher, with **Archive** and the explorer link. Other escrows and your vault data are not affected.
+- **Archived escrows:** once the escrow open on a role page is archived (switcher → archive icon), that page shrinks to what you need for the next one: your role, the address of the escrow to load, and the list of archived escrows (**Open** takes one out of the archive). The **Role** menu there lets you take another role in the next escrow: a former buyer can join as the seller and the reverse, and a new user simply picks a role. **Join a new escrow** opens the join wizard. The sidebar is unchanged and, while the current escrow is archived, lists every role page. Archiving never deletes anything: keys, packages and the transaction log stay in the vault.
 - **Several escrows:** the switcher at the top of the sidebar lists the escrows in your vault. Their names, test cases and token decimals are kept only in your vault and the encrypted packages, never on-chain.
 
 ## Cooling-off period

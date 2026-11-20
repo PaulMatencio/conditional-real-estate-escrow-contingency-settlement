@@ -9,7 +9,7 @@
   "contract": {
     "source": "contract/conditional-real-estate-escrow-contingency-settlement.compact",
     "name": "escrow",
-    "version": "v3",
+    "version": "v4",
     "managedDir": "contract/managed/escrow",
     "sdkDir": "sdk/escrow",
     "testsDir": "tests",
@@ -24,6 +24,12 @@
     ],
     "maintenanceBatchSize": 4,
     "previousVersions": [
+      {
+        "version": "v3",
+        "name": "escrow-v3",
+        "source": "contract/versions/v3/conditional-real-estate-escrow-contingency-settlement.compact",
+        "managedDir": "contract/managed/escrow-v3"
+      },
       {
         "version": "v2",
         "name": "escrow-v2",

@@ -1,5 +1,6 @@
 'use client';
 import { useMemo } from 'react';
+import { isArchivedEscrow } from '@/application/escrowDirectory';
 import { PARTY_ROLES, type PartyRole } from '@/domain/roles';
 import { useEscrow } from '../../providers/EscrowProvider';
 
@@ -16,6 +17,7 @@ export function useHeldRoles(): { known: boolean; held: ReadonlySet<PartyRole> }
   return useMemo(() => {
     const entry = vaultUnlocked && contractAddress ? directory.find((e) => e.address === contractAddress) : undefined;
     const held = new Set<PartyRole>((entry?.roles ?? []).filter((r): r is PartyRole => (PARTY_ROLES as readonly string[]).includes(r)));
-    return { known: held.size > 0, held };
+    // An archived escrow no longer decides which pages are shown: every role page stays reachable to join the next one.
+    return { known: held.size > 0 && !isArchivedEscrow(directory, contractAddress), held };
   }, [directory, contractAddress, vaultUnlocked]);
 }
