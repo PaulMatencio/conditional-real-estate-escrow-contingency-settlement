@@ -386,7 +386,7 @@
           <tr><td><strong>Buyer</strong></td><td><code>/buyer</code></td><td>Accepts terms, proves KYC, deposits price (and optional top-up), waives inspection or title (financing only in a v2 cash deal), disputes</td></tr>
           <tr><td><strong>Seller</strong></td><td><code>/seller</code></td><td>Accepts terms, proves KYC on-chain, opens review, receives payout</td></tr>
           <tr><td><strong>Inspector</strong></td><td><code>/inspector</code></td><td>Attests the inspection result (salted report hash)</td></tr>
-          <tr><td><strong>Lender</strong></td><td><code>/lender</code></td><td>Loan deal: funds or refuses loan. v2 cash deal: attests financing. v3 cash deal: no lender</td></tr>
+          <tr><td><strong>Lender</strong></td><td><code>/lender</code></td><td>Loan deal: funds or refuses loan. v2 cash deal: attests financing. v3/v4 cash deal: no lender</td></tr>
           <tr><td><strong>Title agent</strong></td><td><code>/title-agent</code></td><td>Attests the title result (salted report hash)</td></tr>
           <tr><td><strong>Dispute resolver</strong></td><td><code>/resolver</code></td><td>Settles disputes, voids wrong attestations, executes settled payout</td></tr>
           <tr><td><strong>Notary (custodian)</strong></td><td><code>/verify/&lt;address&gt;</code></td><td>Read-only: verifies escrow, issues EU notarial certificate, holds custodian copy of terms</td></tr>
@@ -469,7 +469,7 @@
       <div class="flow">
         <span class="state warn">Disputed</span><span class="arrow">→</span>
         <span class="state ok">Settled</span><span class="arrow"> / </span>
-        <span class="state bad">Refunded</span><span class="arrow"> / </span>
+        <span class="state bad">Refunded</span> <span class="muted small">(v4: seller default flagged)</span><span class="arrow"> / </span>
         <span class="state">Dismiss (resumes)</span>
         <span class="muted" style="margin: 0 8px;">|</span>
         <span class="state bad">Cancelled</span>
@@ -486,7 +486,7 @@
           <tr><td><strong>Initializing</strong></td><td>Deploys, registers, renounces, configures, whitelists CASP</td><td>Imports terms &amp; accepts</td><td>Imports terms &amp; accepts</td><td>—</td><td>Imports terms</td><td>Imports custodian copy</td></tr>
           <tr><td><strong>Finalization</strong></td><td><strong>Finalize initialization</strong></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
           <tr><td><strong>Created</strong></td><td>—</td><td>Gets KYC, <strong>deposits</strong></td><td>Gets KYC, <strong>submits KYC</strong></td><td>—</td><td>—</td><td>Verifies locked funds</td></tr>
-          <tr><td><strong>Funded → Ready</strong></td><td>—</td><td>Opens review, waives, cancels/refunds, disputes</td><td>Opens review, withdraws, disputes</td><td><strong>Submit results</strong> + report hashes</td><td>Decides disputes</td><td>Verifies openings &amp; reports</td></tr>
+          <tr><td><strong>Funded → Ready</strong></td><td>—</td><td>Opens review, waives, cancels/refunds, disputes</td><td>Opens review, withdraws (v4: recorded as default), disputes</td><td><strong>Submit results</strong> + report hashes</td><td>Decides disputes</td><td>Verifies openings &amp; reports</td></tr>
           <tr><td><strong>Closing</strong></td><td>—</td><td>Releases or claims refund</td><td>Releases, receives price</td><td>—</td><td>Executes settled payout</td><td>Issues certificate</td></tr>
         </tbody>
       </table>
@@ -522,17 +522,18 @@
       </div>
     </section>
 
-    <!-- 7. Contract v2 & v3: Cash vs Loan -->
-    <section class="slide" data-title="v2 & v3: Cash vs Loan">
-      <h2>Contract versions (v3 &amp; v2) and loan financing</h2>
+    <!-- 7. Contract v4, v3 & v2: Cash vs Loan -->
+    <section class="slide" data-title="v4, v3 & v2: Cash vs Loan">
+      <h2>Contract versions (v4, v3 &amp; v2) and loan financing</h2>
       <p class="slide-lead">
-        The dApp deploys <strong>v3</strong> for new escrows while continuing to support <strong>v2</strong> escrows.
+        The dApp deploys <strong>v4</strong> for new escrows while continuing to support <strong>v3</strong> and <strong>v2</strong> escrows.
       </p>
       <div class="grid-2">
         <div class="card accent">
           <h3>Cash Deal vs. Loan Deal</h3>
           <ul>
-            <li><strong>v3 Cash Deal:</strong> No lender needed—the buyer's deposit automatically clears the financing contingency.</li>
+            <li><strong>v4 &amp; v3 Cash Deal:</strong> No lender needed—the buyer's deposit automatically clears the financing contingency.</li>
+            <li><strong>v4 adds:</strong> the <strong>seller default record</strong>—<em>Withdraw (seller)</em> is recorded on-chain and stated in the notary certificate (v3/v2: not recorded).</li>
             <li><strong>v2 Cash Deal:</strong> Lender attests financing (or buyer waives it).</li>
             <li><strong>Loan Deal:</strong> Buyer deposits own share; Lender deposits the loan into the same escrow (<code>price = buyer deposit + loan</code>).</li>
             <li><strong>Amounts &amp; Units:</strong> Enter whole tokens (e.g. <code>250000.50 sEUR</code>); dApp converts to base units using deploy-time decimals (e.g. 6).</li>
@@ -545,7 +546,7 @@
             <li><strong>Refunded / Expired:</strong> Each coin returns to its depositor in separate transactions (<em>Refund buyer</em>, <em>Refund top-up</em>, <em>Refund lender</em>).</li>
             <li><strong>Forfeited:</strong> Loan lost + refund term OFF + no top-up by closing deadline → Seller claims buyer deposit.</li>
             <li><strong>Header Switcher:</strong> Manages multiple escrows; names &amp; decimals stay in your vault.</li>
-            <li><strong>Version detection:</strong> Each escrow keeps the version it was deployed with (shown as <em>Contract version v3 / v2</em>); no redeploy after a contract update. An unsupported version shows a banner with <strong>Archive</strong>.</li>
+            <li><strong>Version detection:</strong> Each escrow keeps the version it was deployed with (shown as <em>Contract version v4 / v3 / v2</em>); no redeploy after a contract update. An unsupported version shows a banner with <strong>Archive</strong>.</li>
           </ul>
         </div>
       </div>
@@ -624,9 +625,9 @@
           <h3>Steps 1–4: Deploy &amp; Make Immutable</h3>
           <ol>
             <li><strong>Prepare:</strong> Create/unlock vault, generate admin secret key (back it up), connect wallet + DUST, start proof server, collect party keys/ids.</li>
-            <li><strong>Deploy:</strong> Enter buyer/seller role ids, token color, ticker, decimals → <strong>Deploy (staged)</strong> (6 init circuits, current contract v3). Authority key saved in vault.</li>
+            <li><strong>Deploy:</strong> Enter buyer/seller role ids, token color, ticker, decimals → <strong>Deploy (staged)</strong> (6 init circuits, current contract v4). Authority key saved in vault.</li>
             <li><strong>Register &amp; Renounce:</strong> Register remaining circuits (batches of 4), then <strong>Renounce authority</strong> (<code>RENOUNCE</code>). <em>Deposit is blocked until renounced.</em></li>
-            <li><strong>Initialize:</strong> Set attestor/resolver role ids (v3 cash deal: no lender), Unix deadlines (verify local time preview), and KYC policy → <strong>Apply</strong>.</li>
+            <li><strong>Initialize:</strong> Set attestor/resolver role ids (v3/v4 cash deal: no lender), Unix deadlines (verify local time preview), and KYC policy → <strong>Apply</strong>.</li>
           </ol>
         </div>
         <div class="card">
@@ -689,8 +690,8 @@
         <div class="card">
           <h3>Review, Withdrawal &amp; Payout</h3>
           <ul>
-            <li><strong>During review:</strong> Open contingency review, monitor results, <strong>Open dispute</strong>, or <strong>Withdraw (seller)</strong> (refunds buyer).</li>
-            <li><strong>Getting paid (<code>ReadyToClose</code>):</strong> Click <strong>Release to seller</strong> (app verifies KYC &amp; locates vault coin index from deposit tx).</li>
+            <li><strong>During review:</strong> Open contingency review, monitor results, <strong>Open dispute</strong>, or <strong>Withdraw (seller)</strong> (refunds the buyer in full; v4 records it on-chain as a <strong>seller default</strong>, shown to all parties and in the certificate; no compensation is paid by the contract).</li>
+            <li><strong>Getting paid (<code>ReadyToClose</code>):</strong> Click <strong>Release to seller</strong> (app verifies KYC &amp; locates vault coin index from deposit tx). Send it from the <strong>seller's wallet</strong>; from another wallet, paste the seller's <strong>encryption key</strong> in <em>Vault tracking → Payout encryption keys</em> first. Loan deal: <strong>Locate loan / top-up coin</strong> (or enter its index by hand).</li>
             <li><strong>Other payouts:</strong> <em>Claim forfeited deposit</em> or <em>Claim cooling-off penalty</em>; use <em>Export payout coin</em> if wallet doesn't list it yet.</li>
           </ul>
         </div>
@@ -743,8 +744,8 @@
             <li><strong>Onboarding:</strong> sidebar <em>Notary</em> or <em>Join</em> &rarr; Notary; opening <code>/verify/&lt;address&gt;</code> adds the escrow to your vault and makes it current.</li>
             <li><strong>Custodian role:</strong> Holds no role key (cannot act). Imports <code>terms-for-custodian.json</code> to back up terms and restore to parties who lost their vault.</li>
             <li><strong>Openings &amp; reports:</strong> <em>Load opening</em> (one private term each), <em>Verify the amounts now</em> as custodian, parties' KYC attestations (sealed to you or with a passphrase; optional), and attestors' report bundles, all checked against on-chain commitments.</li>
-            <li><strong>Checklist before the deed:</strong> status, locked funds, price, contingencies, KYC, cooling-off, then the certificate in the same visit.</li>
-            <li><strong>Certificate:</strong> Exports <em>EU Notarial Escrow Certificate (V2)</em> as JSON proof bundle or Print/PDF.</li>
+            <li><strong>Checklist before the deed:</strong> status, locked funds, price, contingencies, KYC, cooling-off, seller default (v4), then the certificate in the same visit.</li>
+            <li><strong>Certificate:</strong> Exports <em>EU Notarial Escrow Certificate (V2)</em> as JSON proof bundle or Print/PDF. It states whether the seller defaulted (v4; <code>sellerDefault</code>, unknown for v3/v2).</li>
           </ul>
         </div>
         <div class="card">
@@ -802,7 +803,7 @@
         <div class="card">
           <h3>Transaction Log &amp; DUST Fees</h3>
           <ul>
-            <li><strong>Tx Log:</strong> Tracks local txs (<code>confirmed</code>, <code>failed</code>, <code>interrupted</code>), <strong>Import history from chain</strong>, and CSV/JSON export (public facts only).</li>
+            <li><strong>Tx Log:</strong> Tracks local txs (<code>confirmed</code>, <code>failed</code>, <code>interrupted</code>), <strong>Import history from chain</strong>, and CSV/JSON/<strong>PDF</strong> export (public facts only).</li>
             <li><strong>DUST Fees:</strong> Paid by sender's wallet; generated by <strong>NIGHT</strong> (up to 5 DUST/NIGHT). Separate from escrow token. Notary &amp; Simulator are free.</li>
           </ul>
         </div>
@@ -811,7 +812,8 @@
           <ul>
             <li><strong>Change amount after accept?</strong> Only before finalization (re-configure &amp; both re-accept).</li>
             <li><strong>Act on behalf of someone?</strong> No—every circuit proves the caller's own role key.</li>
-            <li><strong>Redeploy after a contract update?</strong> No—supported versions (v3, v2) keep working.</li>
+            <li><strong>Redeploy after a contract update?</strong> No—supported versions (v4, v3, v2) keep working.</li>
+            <li><strong>Seller withdraws—compensation?</strong> Buyer gets the full deposit back; v4 records the default on-chain. Compensation is claimed under the sale agreement (a contract-enforced seller bond is postponed).</li>
           </ul>
         </div>
       </div>
@@ -823,6 +825,9 @@
           <tr><td><code>TERMS_COMMITMENT_MISMATCH</code> / wrong envelope</td><td>Wrong <code>terms-for-&lt;role&gt;.json</code> or origin → re-export to active envelope key</td></tr>
           <tr><td><em>Local proof server not reachable</em></td><td>Start proof server: <code>npm run proof-server:start</code> (image <code>9.0.1</code>)</td></tr>
           <tr><td><code>ERROR_SELLER_KYC_REQUIRED</code> / <code>EXPIRED</code></td><td>Seller must request a fresh attestation and click <strong>Submit seller KYC</strong></td></tr>
+          <tr><td><em>Index of the loan or top-up coin unknown</em></td><td><em>Vault tracking</em> → <strong>Locate loan / top-up coin</strong>, or enter the index and <strong>Set</strong></td></tr>
+          <tr><td><em>Unable to resolve encryption public key</em></td><td>Send from the payee's wallet, or enter its key in <em>Payout encryption keys</em></td></tr>
+          <tr><td>Indexer 502 / 503, <em>too slow</em></td><td>Wait and retry once; another indexer can be set in <code>midnight.config.json</code></td></tr>
           <tr><td>Banner <em>unsupported contract version</em></td><td>Escrow from a version no longer supported → <strong>Archive</strong>; vault data is kept</td></tr>
           <tr><td>Banner <em>page out of date</em> / Health: no v2 keys</td><td>Restart the dApp and reload; compile the earlier version's full ZK build if missing</td></tr>
         </tbody>

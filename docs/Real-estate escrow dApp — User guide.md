@@ -11,8 +11,8 @@ The dApp runs one real-estate escrow on the Midnight preview network: the buyer 
 | Role | Page | Main job |
 | --- | --- | --- |
 | Admin | `/admin` | Deploys and initializes the escrow, prepares and distributes the private terms, whitelists the KYC provider (CASP), finalizes |
-| Buyer | `/buyer` | Accepts the terms, proves KYC, deposits the price (in a v3 cash deal this also clears Financing), waives inspection or title, disputes contingencies |
-| Seller | `/seller` | Accepts the terms, proves KYC, receives the payout |
+| Buyer | `/buyer` | Accepts the terms, proves KYC, deposits the price (in a v3 or v4 cash deal this also clears Financing), waives inspection or title, disputes contingencies |
+| Seller | `/seller` | Accepts the terms, proves KYC, receives the payout. Can withdraw from the sale (in a v4 escrow this is recorded on-chain as a seller default) |
 | Inspector | `/inspector` | Attests the inspection result |
 | Lender | `/lender` | Loan deal: funds or refuses the loan. v2 cash deal: attests the financing result. v3 cash deal: no lender |
 | Title agent | `/title-agent` | Attests the title result |
@@ -126,7 +126,7 @@ The buyer or the seller can walk away before any money is locked, even after the
 
 ## Contract v2: loan financing
 
-Loan financing came with contract v2 and works the same in v3. An escrow is a **cash deal** (v3: the buyer's deposit clears financing; v2: the lender attests it or the buyer waives it, see *Contract versions*) or a **loan deal**: the buyer deposits its own share, and the lender deposits the loan into the same escrow. The release pays the seller both coins, so the seller receives the full price. The contract checks that price = buyer deposit + loan amount, and only accepts coins equal to their committed amounts. v1 terms packages are refused by the v2 dApp.
+Loan financing came with contract v2 and works the same in v3 and v4. An escrow is a **cash deal** (v3: the buyer's deposit clears financing; v2: the lender attests it or the buyer waives it, see *Contract versions*) or a **loan deal**: the buyer deposits its own share, and the lender deposits the loan into the same escrow. The release pays the seller both coins, so the seller receives the full price. The contract checks that price = buyer deposit + loan amount, and only accepts coins equal to their committed amounts. v1 terms packages are refused by the v2 dApp.
 
 ### Admin: financing and terms
 
@@ -171,18 +171,20 @@ Each amount has its own commitment, so the notary verifies them separately: **to
 
 - **Forfeited**: loan lost, refund term off, no top-up by the closing deadline. Only the seller can claim the buyer deposit.
 - **Released**: the seller receives two coins, the buyer deposit and the loan (or top-up).
+- **Refunded**, with the red banner *The seller withdrew from the sale and is recorded as defaulting* (v4): the seller used **Withdraw (seller)**. The refund works as below; the banner and the certificate record who backed out.
 - **Refunded / Expired**: each coin goes back to whoever deposited it: buyer deposit and top-up to the buyer, loan to the lender. Each coin is paid back in its own transaction: Refund buyer (the deposit), Refund the top-up (if the buyer topped up) and Refund the lender (the loan). The escrow closes once every held coin is paid.
 
-## Contract versions: v3 and v2
+## Contract versions: v4, v3 and v2
 
-Each escrow keeps the contract version it was deployed with, and the dApp keeps working with every supported version: no redeploy is needed after a contract update. New escrows always use the current version, which is recorded with the escrow in the deploying vault. The dApp detects every escrow's version from its circuits on-chain and uses that version's rules, keys and proofs. The status card and the admin console show it as *Contract version v3* or *v2*.
+Each escrow keeps the contract version it was deployed with, and the dApp keeps working with every supported version: no redeploy is needed after a contract update. New escrows always use the current version, which is recorded with the escrow in the deploying vault. The dApp detects every escrow's version from its circuits on-chain (v3 and v4 have the same circuits, so for those it also reads the ledger) and uses that version's rules, keys and proofs. The status card and the admin console show it as *Contract version v4*, *v3* or *v2*. Wherever this guide says "v3 cash deal", v4 behaves the same.
 
 | Version | What differs for you |
 | --- | --- |
-| **v3** (current) | Cash deal: the buyer's deposit clears Financing. There is no lender, and nobody attests, waives or voids financing |
-| **v2** (earlier, still supported) | Cash deal: a lender role id is still configured (the admin may use the buyer's). The lender attests Financing on the lender page (**Submit financing**), or the buyer waives it with the *Financing (cash deal)* card. The dispute resolver may void the lender's result |
+| **v4** (current) | Everything in v3, plus the **seller default record**: when the seller withdraws, the ledger records it. The status card shows a red banner and the notary certificate states it. The buyer is refunded in full as before |
+| **v3** (earlier, still supported) | Cash deal: the buyer's deposit clears Financing. There is no lender, and nobody attests, waives or voids financing. A seller withdrawal refunds the buyer but is not recorded: the status card and the certificate show it as *not recorded by this version* |
+| **v2** (earlier, still supported) | Cash deal: a lender role id is still configured (the admin may use the buyer's). The lender attests Financing on the lender page (**Submit financing**), or the buyer waives it with the *Financing (cash deal)* card. The dispute resolver may void the lender's result. A seller withdrawal is not recorded either |
 
-- Loan deals, the cooling-off period and everything else work the same in both.
+- Loan deals, the cooling-off period and everything else work the same in all three.
 - **Unsupported versions:** an escrow deployed with a version this dApp no longer supports shows the banner *This escrow uses an unsupported contract version* and an *unsupported contract* badge in the switcher, with **Archive** and the explorer link. Other escrows and your vault data are not affected.
 - **Several escrows:** the switcher at the top of the sidebar lists the escrows in your vault. Their names, test cases and token decimals are kept only in your vault and the encrypted packages, never on-chain.
 
@@ -240,7 +242,7 @@ The admin sets the escrow up and then steps away: once **Finalize initialization
 **Deploy** tab:
 
 1. Fill in the buyer and seller role ids, the **escrowed token color** (the on-chain id of the shielded token, e.g. a EUR stablecoin) and its **ticker**. The admin role id is filled from your key. Set Token decimals too (6 for sEUR and EURe): amounts are then typed and shown in whole tokens everywhere. Give the deployment a label, or pick a test case, in Name this deployment.
-2. Click **Deploy (staged)**. The progress panel shows build → prove → balance → submit → confirm. The deploy carries the 6 initialization circuits; the new address is loaded automatically. The escrow uses the current contract version (v3), recorded with it in your vault.
+2. Click **Deploy (staged)**. The progress panel shows build → prove → balance → submit → confirm. The deploy carries the 6 initialization circuits; the new address is loaded automatically. The escrow uses the current contract version (v4), recorded with it in your vault.
 3. The contract's **maintenance authority key** is created by the deploy and stored only in your encrypted vault.
 
 ### 3. Register the other circuits, then renounce the authority
@@ -375,6 +377,7 @@ Then **Deposit into escrow** → confirm. The wallet signs, the proof runs local
 
 - **Deal goes ahead (ReadyToClose):** buyer or seller clicks **Release to seller**. It needs the seller's KYC on-chain and valid. The funds go to the seller's committed payout key; the status becomes **Closed**.
 - **Refunded or Expired:** buyer, seller or resolver clicks **Refund buyer**. The funds go to your committed payout key.
+- **The seller withdrew (v4):** the escrow is **Refunded** and the status card shows the red *seller defaulted* banner; refund as above. The contract pays no compensation: if the sale agreement gives you any, claim it from the seller outside the dApp, and ask the notary for a certificate, which states the recorded default. In a v3 or v2 escrow the refund is the same but the default is not recorded.
 - **Deadline passed while still Funded or in review:** anyone can **Expire escrow**, then **Refund buyer**.
 - **Before your deposit:** buyer or seller can **Cancel before funding**; nothing needs refunding.
 
@@ -408,13 +411,15 @@ Same steps as the buyer: **Wallet Mode** → **Load** the contract → import yo
 - Buyer or seller can **Open contingency review** once **Funded**.
 - Follow the *Contingencies* card. Only the buyer can waive; only the attestors can submit results.
 - Disagree with a result? **Open dispute** before the dispute deadline.
-- To back out of the sale while **Funded**, in review or **ReadyToClose**: **Withdraw (seller)**. The buyer is then refunded.
+- To back out of the sale while **Funded**, in review or **ReadyToClose**: **Withdraw (seller)**. The buyer is then refunded in full. In a v4 escrow this is **final and recorded on-chain as a seller default**: the status card shows *The seller withdrew from the sale and is recorded as defaulting* to every party, and the notary certificate states it. The contract holds none of your funds, so it pays no compensation itself: the buyer claims any compensation under the sale agreement, outside the dApp. A v3 or v2 escrow refunds the buyer but records nothing.
 
 ### Getting paid
 
 1. When the status is **ReadyToClose**, buyer or seller clicks **Release to seller**. The app checks your seller KYC (verified, issuer still whitelisted, not revoked, not expired) before proving.
 2. The release spends the vault coin, so your browser needs its position (the vault index). The buyer's browser records it at the deposit (*Funding & vault* → *Vault tracking*). If your browser did not make the deposit, the app finds the deposit transaction on the public chain by itself before the release. To check beforehand, the *Vault tracking* card (shown from **Funded** on) has **Locate vault index**; if that fails, paste the deposit transaction hash or the index the buyer shares.
-3. The status becomes **Closed**. The *Settlement* card shows the payout to your committed key and a settlement receipt; **Export payout coin** gives the coin details if your wallet does not list it yet.
+   In a **loan deal** the release also spends the lender's loan coin (or the buyer's top-up coin), which has its own index. The same card then shows *Loan coin index* with **Locate loan / top-up coin**: it reads the lender's deposit transaction (paste its hash if the app cannot find it) and saves the index. If the indexer is down, type the index in the field below and click **Set**; a wrong index only makes the proof fail.
+3. The payout is encrypted to the seller's wallet, so the release works as soon as it is sent from the **seller's wallet** (the connected wallet's own key is always known). To send it from another wallet, for instance the buyer's, the seller first shows the wallet's encryption key (*Vault tracking* → *Payout encryption keys* → **Show my wallet's encryption key**) and the sender pastes it in the **Seller** row and clicks **Set**. The key is public and is saved in the sender's vault.
+4. The status becomes **Closed**. The *Settlement* card shows the payout to your committed key and a settlement receipt; **Export payout coin** gives the coin details if your wallet does not list it yet.
 
 After a dispute settled in your favour (**Settled**), the **resolver** executes the release.
 
@@ -495,7 +500,7 @@ Back up your vault from **Vault backup and restore** (just under the unlock line
 - After **Settled**: only you can click **Release to seller**. The seller's KYC must be on-chain and valid.
 - After **Refunded**: you, the buyer or the seller can click **Refund buyer**.
 
-Both spend the vault coin, so the browser that sends them needs the vault index, which the buyer's browser records at the deposit. Your browser did not make the deposit: the app finds the deposit transaction on the public chain by itself. The *Vault tracking* card has **Locate vault index** to check beforehand, or to paste a deposit hash or index if that fails. Every decision is final and asks for confirmation.
+Both spend the vault coin, so the browser that sends them needs the vault index, which the buyer's browser records at the deposit. Your browser did not make the deposit: the app finds the deposit transaction on the public chain by itself. The *Vault tracking* card has **Locate vault index** to check beforehand, or to paste a deposit hash or index if that fails. Payouts to a wallet other than the connected one (refunds to the buyer or the lender, for instance) need that wallet's encryption key, entered in *Vault tracking* → *Payout encryption keys* as for the release, or the action is sent from the payee's own wallet. Every decision is final and asks for confirmation.
 
 ## Notary guide
 
@@ -560,7 +565,7 @@ How loaded openings behave:
 
 ### Issue the certificate
 
-*EU notarial escrow certificate*: **Export JSON bundle** (the proof bundle with the verified openings, never their salts) or **Print / save as PDF**, ready for a qualified electronic seal or signature.
+*EU notarial escrow certificate*: it states the status, locked funds, contingencies, KYC anchors and, for a v4 escrow, whether the seller defaulted (`sellerDefault`: *recorded* and *defaulted*; for a v3 or v2 escrow *recorded* is false, meaning unknown). **Export JSON bundle** (the proof bundle with the verified openings, never their salts) or **Print / save as PDF**, ready for a qualified electronic seal or signature.
 
 ### Checklist before the deed
 
@@ -570,7 +575,8 @@ How loaded openings behave:
 4. **Contingencies**: each one is passed or waived. For an attested result, open the attestor's report bundle (*Attestor reports*) and check it matches; a v3 cash deal shows Financing *passed* (cleared by the buyer's deposit), with no attestor report. In a v2 cash deal, Financing is either *waived* by the buyer or *passed* by the lender's attestation (check the lender's report bundle like the others).
 5. **KYC**: the buyer's and seller's KYC anchors are verified, by a whitelisted CASP, not revoked, and the seller's has not expired (**Load CASP attestation** if a party sends you the file; optional).
 6. **Deadlines and timing**: the cooling-off period, if any, is over (no release before). Note the dispute deadline: once it passes, an escrow still waiting for the seller's valid KYC can be expired and the buyer refunded.
-7. **Issue the certificate** in the same visit (**Export JSON bundle** or **Print / save as PDF**) and seal or sign it.
+7. **Seller default** (v4): the status is **Refunded** with *The seller withdrew from the sale and is recorded as defaulting* if the seller used **Withdraw (seller)**. A refund after a failed contingency, a dispute or an expiry carries no such banner. In a v3 or v2 escrow nothing is recorded, so do not read the absence of the banner as "the seller did not withdraw".
+8. **Issue the certificate** in the same visit (**Export JSON bundle** or **Print / save as PDF**) and seal or sign it.
 
 ## Compliance officer guide
 
@@ -658,7 +664,7 @@ Every transaction your browser builds is logged in your vault: when, which actio
 
 - **Interrupted** = the page was closed before the outcome was known. Check the wallet history, or import the history from the chain.
 - **Import history from chain** reads every transaction of the escrow from the public indexer, including those made by other parties. Your own entries get **on-chain ✓**, the others are marked **from chain**. The chain does not reveal who sent a transaction: where several roles could, the log lists them (e.g. *buyer / seller ?*).
-- **Export CSV** or **Export JSON** for an auditor or a spreadsheet.
+- **Export CSV**, **Export JSON** or **Export PDF** for an auditor or a spreadsheet. The PDF is a printable A4 landscape table of the entries currently shown (same filters), oldest first, with the full transaction hashes, block heights, fees and any error text; it is built in your browser and nothing is uploaded.
 - Only public facts are logged: never keys, terms or attestations.
 
 ### Fees
@@ -694,13 +700,24 @@ Every transaction your browser builds is logged in your vault: when, which actio
 | Opening a v2 escrow reports a verifier key mismatch | The frozen v2 source is not the revision that escrow was deployed with | Put that revision in `contract/versions/v2/`, compile it again and restart the dApp |
 | *Cash deal: financing is cleared by the buyer's deposit* | You tried to waive or void Financing in a v3 cash deal | Nothing to do: the deposit already cleared it |
 | *This contract version has no financing attestation* | The lender tried to attest financing in a v3 escrow | Nothing to do: the buyer's deposit clears it |
+| Banner *The seller withdrew from the sale and is recorded as defaulting* | The seller used **Withdraw (seller)** in a v4 escrow | Nothing to fix: the buyer is refunded in full (**Refund buyer**). Compensation, if any, is claimed under the sale agreement |
+| Health: *Compiled contract and ZK keys* degraded, with *contract v3* | Contract v3 is not compiled with its keys | Run its full ZK build (see `CLAUDE.md`, *Commands*), then restart the dApp |
+| Release fails: *Index of the loan or top-up coin unknown* | The loan coin's index is read from the lender's deposit transaction and the indexer did not answer | In *Vault tracking* click **Locate loan / top-up coin** (paste the lender's deposit hash if needed), or enter the index by hand and click **Set** |
+| Release fails: *Unable to resolve encryption public key for recipient …* | The payout goes to a wallet other than the connected one and its encryption key is unknown | Send the action from the payee's wallet, or enter that party's key in *Vault tracking* → *Payout encryption keys* |
+| Indexer errors (HTTP 502 / 503, *Indexer too slow*), Health: indexer down | The public indexer is overloaded or restarting; heavy queries (a block's full state) can make it worse | Wait a few minutes and click once; a different preview indexer can be set in `midnight.config.json` (`indexer`, `indexerWS`), then restart the dApp. The dApp retries gateway errors itself |
 | *Loan-financed escrow: top up instead of waiving financing* | Financing cannot be waived in a loan deal | Wait for the lender's deposit, or top up the missing amount |
 
 **Can the amount be changed after acceptance?** Only before finalization: the admin generates a new package and configures again, and both parties accept again.
 
 **Why is there no financing step in a v3 cash deal?** The buyer's deposit locks the full price, so it proves the funds itself: the contract marks Financing passed at the deposit. No lender is configured and nobody attests or waives financing. Escrows deployed with v2 keep their own rule (the lender attests, or the buyer waives).
 
+**If the seller withdraws, does the buyer get compensation?** The buyer gets the whole deposit back. The contract can only pay from coins it holds, and it holds none of the seller's, so it cannot pay compensation itself. A v4 escrow records the seller's withdrawal on-chain and the notary certificate states it, which is the evidence for claiming compensation under the sale agreement. A contract-enforced compensation would need the seller to lock a security deposit (a seller bond); that design is postponed (see the design document *Seller withdrawal compensation (seller bond)*).
+
+**Why does my older escrow show no seller default?** Only v4 records it. A v3 or v2 escrow keeps its own rules for its whole life and shows the default as *not recorded*; deploy a new escrow to get the record.
+
 **Do I need to redeploy after a contract update?** No, as long as the escrow's version is still supported: the dApp detects each escrow's version and uses its rules and keys. New escrows use the current version.
+
+**Why does a payout need the payee's encryption key?** Every shielded coin is encrypted to its owner, and the app can only look up the key of the connected wallet. A payee's committed key identifies the coin owner but cannot encrypt, so the payee's encryption key is needed unless the payee's wallet sends the action.
 
 **Can I accept or deposit on behalf of someone else?** No. Every action proves the caller's own role key, and payouts go only to the committed payout keys.
 
@@ -713,7 +730,7 @@ Every transaction your browser builds is logged in your vault: when, which actio
 | Closing deadline | The deposit and the contingency review must be done before it; after it the escrow can be expired |
 | Commitment | A salted hash of a private value (price, payout key) stored on-chain instead of the value |
 | Configuration version | A counter that increases on every configuration change; acceptances are tied to it |
-| Contract version | The version of the escrow contract an escrow was deployed with (v3 current, v2 still supported); its rules apply for the escrow's whole life |
+| Contract version | The version of the escrow contract an escrow was deployed with (v4 current, v3 and v2 still supported); its rules apply for the escrow's whole life |
 | Custodian copy | The notary's escrowed backup of the terms package |
 | Dispute deadline | Last moment to open a dispute, and the resolver's deadline to decide |
 | DUST / NIGHT | DUST pays transaction fees; it is generated by the NIGHT a wallet holds |
@@ -723,6 +740,7 @@ Every transaction your browser builds is logged in your vault: when, which actio
 | Maintenance authority | The key that could change the contract's circuits; renounced to make the contract immutable |
 | Opening | One private value plus its salt, so a third party can check it against its commitment |
 | Role id | The public fingerprint of a secret role key, written in the contract |
+| Seller default | v4: the on-chain record, set once by **Withdraw (seller)**, that the seller backed out of the sale. The buyer is refunded in full; compensation is claimed under the sale agreement, not paid by the contract |
 | Shielded payout key | The wallet key a refund or the price is paid to |
 | Terms package | The private price and payout keys with their salts; it opens the on-chain commitments |
 | Vault | The encrypted store in your browser, one per address |

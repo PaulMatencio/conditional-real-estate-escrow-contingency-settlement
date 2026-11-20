@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { CloudDownload, ScrollText } from 'lucide-react';
 import { importChainHistory } from '@/application/chainHistory';
 import { displayStatus, toCsv, type TxLogEntry } from '@/application/txLog';
+import { buildTablePdf } from '@/application/txLogPdf';
 import { shortHex } from '@/domain/hex';
 import { explorerTxUrl, indexerHttpUrl, networkConfig } from '@/infrastructure/config/network';
 import { IndexerChainHistory } from '@/infrastructure/indexer/chainHistorySource';
@@ -16,8 +17,8 @@ const PAGE = 50;
 const isHash = (h?: string) => !!h && /^[0-9a-f]{64}$/i.test(h);
 const EMPTY: readonly TxLogEntry[] = [];
 
-function download(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+function download(name: string, data: BlobPart, type: string) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
@@ -78,6 +79,37 @@ export function TxLogPanel({ contractAddress, importAddress, embedded = false }:
   );
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
 
+  /** A printable PDF of the entries shown (same filters as the table), oldest first. Built in the browser; nothing is sent anywhere. */
+  const exportPdf = () => {
+    const list = [...filtered].reverse();
+    const scoped = scope === 'contract' && !!contractAddress;
+    const pdf = buildTablePdf({
+      title: t('txlog.title'),
+      subtitle: [
+        `${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC · ${networkConfig.networkId} · ${scoped ? contractAddress : t('txlog.allEscrows')} · ${list.length}`
+      ],
+      headers: [`${t('txlog.when')} (UTC)`, t('txlog.action'), t('txlog.actor'), t('txlog.contract'), t('txlog.status'), t('txlog.tx')],
+      widths: [92, 130, 76, 66, 62, 290],
+      rows: list.map((e) => {
+        const st = displayStatus(e, log.session);
+        const tags = [e.mode === 'simulator' ? t('party.mode.simulator') : '', e.source === 'chain' ? t('txlog.fromChain') : e.source === 'both' ? t('txlog.onChain') : ''].filter(Boolean);
+        const extra = [e.blockHeight !== undefined ? `#${e.blockHeight}` : '', e.fee && /^\d+$/.test(e.fee) ? formatDust(BigInt(e.fee)) : ''].filter(Boolean).join(' · ');
+        return {
+          cells: [
+            new Date(e.at).toISOString().slice(0, 19).replace('T', ' '),
+            [e.action + (tags.length ? ` (${tags.join(', ')})` : ''), e.circuits && e.action !== 'deploy' ? e.circuits.join(', ') : ''].filter(Boolean).join('\n'),
+            e.actor.includes('|') ? `${e.actor.split('|').join(' / ')} ?` : e.actor,
+            e.contractAddress ? shortHex(e.contractAddress) : '—',
+            t(`txlog.st.${st}`),
+            [e.txHash ?? '—', extra].filter(Boolean).join('\n')
+          ],
+          note: e.error ? (e.error.length > 300 ? `${e.error.slice(0, 300)}…` : e.error) : undefined
+        };
+      })
+    });
+    download(`transactions-${stamp}.pdf`, pdf, 'application/pdf');
+  };
+
   const body = (
     <>
       <p className="mb-3 text-sm text-slate-400">{t('txlog.hint')}</p>
@@ -137,6 +169,9 @@ export function TxLogPanel({ contractAddress, importAddress, embedded = false }:
           onClick={() => download(`transactions-${stamp}.json`, JSON.stringify([...filtered].reverse().map((e) => ({ ...e, status: displayStatus(e, log.session) })), null, 2), 'application/json')}
         >
           {t('txlog.exportJson')}
+        </button>
+        <button type="button" className="btn-ghost" disabled={filtered.length === 0} onClick={exportPdf}>
+          {t('txlog.exportPdf')}
         </button>
       </div>
       {filtered.length === 0 ? (
