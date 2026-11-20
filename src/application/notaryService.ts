@@ -47,6 +47,12 @@ export interface NotaryCertificate {
     penaltyDue: boolean;
     penaltyPaid: boolean;
   };
+  /**
+   * v4: the seller withdrew from the sale (`sellerWithdraw`). `recorded` false = this escrow's contract version (v3, v2)
+   * does not record it, so `defaulted` is null (unknown). Compensation is claimed under the sale agreement, not by the
+   * contract, which holds none of the seller's funds.
+   */
+  sellerDefault: { recorded: boolean; defaulted: boolean | null };
   verifiedOpenings: { kind: Opening['kind']; ok: boolean; detail: string }[];
   kyc: {
     buyer: { verified: boolean; issuerId: string; ref: string; travelRuleRef: string };
@@ -74,6 +80,7 @@ export type LockedFundsCode =
   | 'withdrawnPenaltyHeld'
   | 'withdrawnRefunded'
   | 'secondBack'
+  | 'sellerDefaulted'
   | 'closed'
   | 'none';
 export interface LockedFundsPart {
@@ -83,6 +90,12 @@ export interface LockedFundsPart {
 }
 
 export function lockedFundsParts(v: EscrowView): { locked: boolean; parts: LockedFundsPart[] } {
+  const r = lockedFundsBase(v);
+  // The recorded seller default is stated whatever else holds (Refunded, or Closed once the buyer was refunded).
+  return v.sellerDefaulted === true ? { locked: r.locked, parts: [...r.parts, { code: 'sellerDefaulted' }] } : r;
+}
+
+function lockedFundsBase(v: EscrowView): { locked: boolean; parts: LockedFundsPart[] } {
   const f = v.financing;
   const loan = f.mode === 'Deposited';
   const second: LockedFundsPart[] = f.loanHeld && !f.secondCoinPaid ? [{ code: 'loanHeld' }] : f.topUpHeld && !f.secondCoinPaid ? [{ code: 'topUpHeld' }] : [];
@@ -118,6 +131,7 @@ const STATEMENT_EN: Record<LockedFundsCode, (status: string) => string> = {
   withdrawnPenaltyHeld: () => 'The buyer was refunded; the penalty is still held for the seller.',
   withdrawnRefunded: () => 'The buyer was refunded.',
   secondBack: () => 'Any loan or top-up coin goes back to whoever deposited it.',
+  sellerDefaulted: () => 'The seller withdrew from the sale and is recorded on-chain as defaulting. The buyer is refunded; any compensation is claimed under the sale agreement, not paid by the contract.',
   closed: () => 'Funds were disbursed; the escrow is closed.',
   none: (s) => `No funds are locked (status ${s}).`
 };
@@ -181,6 +195,7 @@ export function buildCertificate(
       penaltyDue: view.coolingOff.penaltyDue,
       penaltyPaid: view.coolingOff.penaltyPaid
     },
+    sellerDefault: { recorded: view.sellerDefaulted !== null, defaulted: view.sellerDefaulted },
     verifiedOpenings: input.openings.map((o) => ({ kind: o.kind, ...verifyOpening(crypto, o, view) })),
     kyc: {
       buyer: view.buyerKyc,

@@ -14,7 +14,7 @@ if (actual !== pinned) {
 console.log(`KycAttestationV1.compact sha256 ok (${pinned.slice(0, 12)}…)`);
 
 // Frozen earlier contract versions (contract/versions/v<N>/) carry their own copy: it must stay the same module.
-for (const v of ['v2']) {
+for (const v of ['v2', 'v3']) {
   const copy = readFileSync(new URL(`../versions/${v}/KycAttestationV1.compact`, import.meta.url));
   const h = createHash('sha256').update(copy).digest('hex');
   if (h !== pinned) {

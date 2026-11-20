@@ -2,7 +2,7 @@
 
 Conditional real-estate escrow with contingency settlement on Midnight, **preview** network. The Compact contract
 lives in `contract/`; the dApp (Next.js, TypeScript, clean architecture) in `src/`. Branch `feature/v2-dapp`: the dApp
-deploys **contract v3** (cash deal cleared by the deposit) and keeps escrows deployed with **contract v2** working (v1 dApp is tagged `v1.0-dapp`).
+deploys **contract v4** (v3 + the on-chain seller-default record) and keeps escrows deployed with **contract v3** (cash deal cleared by the deposit) and **v2** working (v1 dApp is tagged `v1.0-dapp`).
 
 ## Architecture & Tech Stack
 
@@ -10,7 +10,7 @@ deploys **contract v3** (cash deal cleared by the deposit) and keeps escrows dep
 
 | Area | Technology |
 |---|---|
-| Contract versions | current **v3** (`contract/managed/escrow`); supported earlier: **v2** (`contract/versions/v2`, `contract/managed/escrow-v2`). See *Backward compatibility after a contract upgrade* |
+| Contract versions | current **v4** (`contract/managed/escrow`); supported earlier: **v3** (`contract/versions/v3`, `contract/managed/escrow-v3`) and **v2** (`contract/versions/v2`, `contract/managed/escrow-v2`). See *Backward compatibility after a contract upgrade* |
 | Smart contract | Compact **0.36.0** (`pragma language_version >= 0.23`), compact-runtime **0.21** (async circuits), ledger **v9** (`@midnightntwrk/ledger-v9`), onchain-runtime v4 |
 | Chain access | midnight-js **5.0.0** (contracts, indexer public data provider, http-client proof provider, fetch-zk-config provider, dapp-connector proof provider) |
 | Wallets | DApp Connector API **4.1.0** (`@midnightntwrk/dapp-connector-api`, Lace and 1AM browser wallets), shielded tokens (sEUR / EURe, 6 decimals), fees in DUST |
@@ -100,6 +100,8 @@ cd .. && npm run generate:sdk    # regenerate sdk/escrow after any circuit chang
 cd contract
 compact compile +0.36.0 versions/v2/conditional-real-estate-escrow-contingency-settlement.compact managed/escrow-v2
 npm run compile:v2               # --skip-zk build of v2 (JS only)
+compact compile +0.36.0 versions/v3/conditional-real-estate-escrow-contingency-settlement.compact managed/escrow-v3
+npm run compile:v3               # --skip-zk build of v3 (JS only)
 ```
 
 CASP simulator (test only): `npm run start-server` in `../../eu-counterparty-simulator`, port 8787.
@@ -167,13 +169,18 @@ with the new dApp. The "older contract version" refusal above is only for versio
   `contract.previousVersions` and registered in `src/infrastructure/contract/versions.ts`. The `/zk` route serves
   keys per version (`/zk/escrow-v<N>/...`). Freeze the source **before** changing the contract.
 - **Detect the version from the chain.** Identify a deployed escrow's version from its on-chain verifier keys /
-  circuit set (and `VaultRecord.meta.build` when present), then load that version's module, keys, ledger decoder,
+  circuit set (and `VaultRecord.meta.build` when present). Versions with the same circuits (v3 and v4) are told apart by
+  the vault's version hint, then by the ledger state's cell count and whether it decodes (`resolveVersion` probe, `VERSION_RULES.ledgerCells`). Then load that version's module, keys, ledger decoder,
   witnesses and `callArgs`. Never decode or call an escrow with another version's layout.
+- **Ledger layouts differ between versions.** The compiler places ledger fields in a tree, so adding one field MOVES
+  others (v4's `sellerDefaulted` shifted v3's fields). Never read an escrow with another version's `ledger()`: decode with
+  the escrow's own compiled module (`ledgerOf` in `view.ts`). A new version adds its `ledgerCells` to `VERSION_RULES`.
 - **One adapter per version.** Infrastructure maps each version's ledger to the shared `EscrowView` and each
   `PartyCircuit` to that version's circuit (or marks it unavailable with a clear reason). Domain, application and UI
   code stay version-agnostic; `lifecycle.ts` mirrors the asserts of the escrow's own version.
 - **Rules follow the escrow's version.** An escrow keeps the rules it was deployed with (e.g. v2 escrows keep
-  `submitFinancing`; cash-deal auto-clearing applies only to versions that have it). The UI shows the version and
+  `submitFinancing`; cash-deal auto-clearing applies only to versions that have it; the seller-default record exists from v4, and a v3 or
+  v2 escrow shows it as unknown, never as "no"). The UI shows the version and
   only offers actions that version supports.
 - **Terms packages stay readable.** Packages, lender packages, custodian copies and assignment notices of every
   supported version import and verify; a format change adds a new reader, it never drops an old one.

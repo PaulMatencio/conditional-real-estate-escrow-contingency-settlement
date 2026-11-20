@@ -1,6 +1,8 @@
 import { bytesToHex } from '@/domain/hex';
-import { CONTINGENCIES, FINANCING_MODES, INIT_ATTRIBUTES, STATUS, isZeroHex, type ContractVersionId, type EscrowView, type MaintenanceStatus } from '@/domain/escrowView';
+import { CONTINGENCIES, FINANCING_MODES, INIT_ATTRIBUTES, STATUS, VERSION_RULES, isZeroHex, type ContractVersionId, type EscrowView, type MaintenanceStatus } from '@/domain/escrowView';
 import { contractConfig } from '../config/network';
+import { ledger as ledgerV3 } from '@contract/managed/escrow-v3/contract/index.js';
+import { ledger as ledgerV2 } from '@contract/managed/escrow-v2/contract/index.js';
 import { InitAttribute, ledger, type Ledger } from './module';
 
 export type LedgerInput = Parameters<typeof ledger>[0];
@@ -14,15 +16,23 @@ export function maintenanceOf(state: unknown): MaintenanceStatus | null {
 }
 
 /**
- * Every supported contract version shares this ledger layout (checked by tests/contractVersions.test.ts); a version
- * with another layout gets its own decoder here.
+ * Each version decodes its ledger with its OWN compiled module. The compiler places ledger fields in a tree, and adding
+ * one field (v4's `sellerDefaulted`) moves other fields, so a v3 ledger read with v4's `ledger()` yields wrong values
+ * (v2 and v3 have the same layout; tests/contractVersions.test.ts checks every version against its own state).
  */
+const LEDGERS: Record<ContractVersionId, (data: LedgerInput) => Ledger> = {
+  v4: ledger,
+  v3: ledgerV3 as unknown as (data: LedgerInput) => Ledger,
+  v2: ledgerV2 as unknown as (data: LedgerInput) => Ledger
+};
+
 export function toEscrowView(contractAddress: string, data: LedgerInput, maintenance: MaintenanceStatus | null = null, contractVersion: ContractVersionId = contractConfig.version as ContractVersionId): EscrowView {
-  const L: Ledger = ledger(data);
+  const L: Ledger = ledgerOf(contractVersion, data);
   const h = bytesToHex;
   const configured = new Set([...L.configured]);
   const has = (a: keyof typeof InitAttribute) => configured.has(InitAttribute[a]);
   const commit = (b: Uint8Array) => (isZeroHex(h(b)) ? null : h(b));
+  const sellerDefaulted: boolean | null = VERSION_RULES[contractVersion]?.recordsSellerDefault ? L.sellerDefaulted : null;
   return {
     contractAddress,
     contractVersion,
@@ -77,6 +87,7 @@ export function toEscrowView(contractAddress: string, data: LedgerInput, mainten
       penaltyDue: L.penaltyDue,
       penaltyPaid: L.penaltyPaid
     },
+    sellerDefaulted,
     closingDeadline: L.closingDeadline,
     disputeDeadline: L.disputeDeadline,
     kycIssuers: [...L.kycIssuers].map(([id, pk]) => ({ issuerId: h(id), publicKey: { x: pk.x.toString(), y: pk.y.toString() } })),
@@ -97,6 +108,33 @@ export function toEscrowView(contractAddress: string, data: LedgerInput, mainten
     },
     voidedReportHistory: [...L.voidedReportHistory].map(([index, hash]) => ({ index, reportHash: h(hash) })).sort((a, b) => (a.index < b.index ? -1 : 1))
   };
+}
+
+/** The public ledger of an escrow, read with the compiled module of the escrow's own contract version. */
+export function ledgerOf(version: ContractVersionId, data: LedgerInput): Ledger {
+  return (LEDGERS[version] ?? ledger)(data);
+}
+
+/** Number of cells of the ledger state tree (groups of cells), or null when `data` has another shape. */
+export function ledgerCellCount(data: LedgerInput): number | null {
+  try {
+    const root = (data as unknown as { state?: unknown }).state ?? data;
+    const groups = (root as { asArray(): { asArray(): unknown[] }[] }).asArray();
+    return groups.reduce((n, g) => n + g.asArray().length, 0);
+  } catch {
+    return null;
+  }
+}
+
+/** True when `data` is the ledger of an escrow of this contract version: same cell count as the version's, and it decodes. */
+export function decodesWith(data: LedgerInput, version: ContractVersionId): boolean {
+  if (ledgerCellCount(data) !== VERSION_RULES[version]?.ledgerCells) return false;
+  try {
+    toEscrowView('', data, null, version);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export { CONTINGENCIES };

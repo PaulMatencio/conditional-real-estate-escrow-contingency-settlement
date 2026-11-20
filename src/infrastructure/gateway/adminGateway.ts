@@ -5,7 +5,7 @@
 import { deployContract, findDeployedContract, submitTx } from '@midnight-ntwrk/midnight-js-contracts';
 import { ContractMaintenanceAuthority, ContractOperationVersionedVerifierKey, Intent, MaintenanceUpdate, ReplaceAuthority, Transaction, VerifierKeyInsert, signData, signatureVerifyingKey } from '@midnightntwrk/ledger-v9';
 import { authorityLevel } from '@/domain/escrowView';
-import { maintenanceOf } from '../contract/view';
+import { decodesWith, ledgerOf, maintenanceOf, type LedgerInput } from '../contract/view';
 import { signingKeyCapture } from '../storage/privateStateProvider';
 import { toSigningKey, verifyingKeyId } from '../storage/signingKeyCodec';
 import { sharedVault, vaultSigningKeys } from '../storage/vaultInstance';
@@ -101,7 +101,9 @@ export class AdminGateway {
   private static async open(providers: AppProviders, address: string, getSecretKey: () => Uint8Array, hint?: string | null): Promise<{ found: Found; version: ContractVersion }> {
     const have = await AdminGateway.registered(providers, address);
     // The escrow's own contract version (an unsupported one: clear error, nothing changed).
-    const version = resolveVersion(address, have, hint);
+    const st = await readContractState(providers.publicDataProvider, address);
+    const probe = st ? (v: ContractVersion) => decodesWith(st.data as unknown as LedgerInput, v.id) : undefined;
+    const version = resolveVersion(address, have, hint, probe);
     const all = allCircuitIds(version);
     const subset = all.every((c) => have.has(c)) ? undefined : all.filter((c) => have.has(c));
     const found = (await (findDeployedContract as unknown as (p: unknown, o: unknown) => Promise<Found>)(providersFor(providers, version), {
@@ -168,10 +170,10 @@ export class AdminGateway {
   static async readState(providers: AppProviders, address: string): Promise<AdminState> {
     const s = await readContractState(providers.publicDataProvider, address);
     if (!s) throw new AppError('CONTRACT_REJECTED', 'Contract state not found on this network');
-    const version = resolveVersion(address, operationNames(s));
-    let L: ReturnType<typeof ledger>; // every supported version shares this ledger layout (tests/contractVersions.test.ts)
+    const version = resolveVersion(address, operationNames(s), null, (v) => decodesWith(s.data as unknown as LedgerInput, v.id));
+    let L: ReturnType<typeof ledger>; // read with the escrow's own version (a v4 ledger is not v3's plus one field)
     try {
-      L = ledger(s.data);
+      L = ledgerOf(version.id, s.data as unknown as LedgerInput);
     } catch (e) {
       throw olderContractError(address, [], 'its ledger layout differs from this build', e);
     }

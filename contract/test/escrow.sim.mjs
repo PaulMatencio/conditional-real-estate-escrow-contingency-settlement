@@ -216,7 +216,20 @@ e = await deploy(); e.time = DL; await expectErr('fund after deadline', e, 'buye
 console.log('Back-outs');
 e = await deploy(); await expectErr('rando cancels', e, 'rando', 'cancelBeforeFunding'); await expectOk('seller cancels before funding', e, 'seller', 'cancelBeforeFunding');
 await expectErr('fund cancelled', e, 'buyer', 'depositToEscrow');
-e = await toPending(); await expectErr('buyer sellerWithdraw', e, 'buyer', 'sellerWithdraw'); await expectOk('seller withdraws', e, 'seller', 'sellerWithdraw');
+e = await toPending(); await expectErr('buyer sellerWithdraw', e, 'buyer', 'sellerWithdraw');
+check('v4: no seller default before a withdrawal', L(e).sellerDefaulted === false);
+await expectOk('seller withdraws', e, 'seller', 'sellerWithdraw');
+check('v4: sellerWithdraw records the seller default and refunds the buyer', L(e).sellerDefaulted === true && st(e) === 'Refunded');
+{
+  // A refund the seller is not at fault for never sets the flag (buyer cancels after a failed contingency).
+  const f = await toPending();
+  await call(f, 'inspector', 'submitInspection', false, DOC.insp);
+  await expectOk('buyer cancels after a failed contingency', f, 'buyer', 'cancelAndRefund');
+  check('v4: a failed-contingency refund is not a seller default', st(f) === 'Refunded' && L(f).sellerDefaulted === false);
+  const g = await toPending();
+  g.time = DL + 1; await call(g, 'rando', 'expireEscrow');
+  check('v4: an expiry is not a seller default', L(g).sellerDefaulted === false);
+}
 await expectErr('buyer cancel without failure', await toPending(), 'buyer', 'cancelAndRefund');
 
 console.log('Delayed initialization');

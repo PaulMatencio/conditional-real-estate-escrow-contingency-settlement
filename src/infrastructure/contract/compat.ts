@@ -55,11 +55,12 @@ export function foreignCircuitsOf(onChain: Iterable<string>, build: readonly str
 
 /**
  * The supported contract version of an escrow, from its on-chain circuits (and the version recorded in the vault at
- * deploy, `hint`). Throws the clear `CONTRACT_VERSION` error when no supported version fits.
+ * deploy, `hint`; `probe` tells versions with the same circuits apart by reading the ledger). Throws the clear
+ * `CONTRACT_VERSION` error when no supported version fits.
  */
-export function resolveVersion(address: string, onChain: Iterable<string>, hint?: string | null): ContractVersion {
+export function resolveVersion(address: string, onChain: Iterable<string>, hint?: string | null, probe?: (v: ContractVersion) => boolean): ContractVersion {
   const ops = [...onChain];
-  const v = detectVersion(ops, hint);
+  const v = detectVersion(ops, hint, probe);
   if (v) return v;
   const foreign = foreignCircuitsOf(ops);
   throw olderContractError(address, foreign.length ? foreign : foreignCircuitsOf(ops, circuitsOf(CURRENT_VERSION)));
@@ -75,7 +76,16 @@ export function assertCompatible(address: string, onChain: Iterable<string>): vo
  * reported as an unsupported version too, never shown half-read.
  */
 export function decodeCompatible(address: string, onChain: Iterable<string>, decode: (v: ContractVersion) => EscrowView, hint?: string | null): EscrowView {
-  const v = resolveVersion(address, onChain, hint);
+  const ops = [...onChain];
+  const decodes = (v: ContractVersion) => {
+    try {
+      decode(v);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const v = resolveVersion(address, ops, hint, decodes);
   try {
     return decode(v);
   } catch (e) {

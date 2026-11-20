@@ -4,17 +4,21 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { VaultRecord } from '@/application/partyPorts';
+import { buildCertificate } from '@/application/notaryService';
 import { finalizeBlockers, runPartyAction, type PartyContext } from '@/application/partyService';
 import { ACTIONS, cashFinancingWaiver } from '@/domain/lifecycle';
 import type { Caller } from '@/domain/roles';
 import { contractConfig } from '@/infrastructure/config/network';
 import { allCircuitIds } from '@/infrastructure/contract/compiled';
-import { resolveVersion } from '@/infrastructure/contract/compat';
+import { decodeCompatible, resolveVersion } from '@/infrastructure/contract/compat';
+import { decodesWith, ledgerCellCount, toEscrowView, type LedgerInput } from '@/infrastructure/contract/view';
+import { VERSION_RULES } from '@/domain/escrowView';
 import { CURRENT_VERSION, SUPPORTED_VERSIONS, circuitsOf, detectVersion, versionById, zkPathOf } from '@/infrastructure/contract/versions';
 import { termsCrypto } from '@/infrastructure/crypto/termsCrypto';
 import { BUYER_KEY, K, SELLER_KEY, configuredEscrow, configuredLoanEscrow, hex, rid } from './helpers/fixtures';
 
 const V2 = versionById('v2')!;
+const V3 = versionById('v3')!;
 type Sim = Awaited<ReturnType<typeof configuredEscrow>>['sim'];
 const party = (sim: Sim, sk: Uint8Array, record: VaultRecord): PartyContext => ({ gateway: sim.gateway(), crypto: termsCrypto, record, secretKey: sk });
 async function act(ctx: PartyContext, caller: Caller, circuit: Parameters<typeof runPartyAction>[2], args: unknown[] = []) {
@@ -41,15 +45,41 @@ describe('supported versions', () => {
     expect(CURRENT_VERSION.id).toBe(contractConfig.version);
     expect(SUPPORTED_VERSIONS.filter((v) => !v.current).map((v) => v.name)).toEqual((contractConfig.previousVersions ?? []).map((p) => p.name));
     expect(zkPathOf(CURRENT_VERSION)).toBe(`/zk/${contractConfig.name}`);
+    expect(zkPathOf(V3)).toBe('/zk/escrow-v3');
     expect(zkPathOf(V2)).toBe('/zk/escrow-v2');
   });
 
-  it('share the ledger layout and witnesses (one EscrowView decoder serves them all)', () => {
-    const shape = (info: unknown) => {
-      const i = info as { ledger: unknown; witnesses: unknown };
-      return JSON.stringify({ ledger: i.ledger, witnesses: i.witnesses });
-    };
-    for (const v of SUPPORTED_VERSIONS) expect(shape(v.info)).toBe(shape(CURRENT_VERSION.info));
+  it('share the witnesses; v4 adds one ledger field (its layout is NOT v3’s plus one: the compiler moves fields)', () => {
+    const names = (v: typeof V2) => ((v.info as { ledger: { name?: string }[] }).ledger ?? []).map((f) => f.name).filter((n) => n !== 'sellerDefaulted');
+    const witnesses = (v: typeof V2) => JSON.stringify((v.info as { witnesses: unknown }).witnesses);
+    for (const v of SUPPORTED_VERSIONS) {
+      expect(names(v)).toEqual(names(CURRENT_VERSION));
+      expect(witnesses(v)).toBe(witnesses(CURRENT_VERSION));
+    }
+    const has = (v: typeof V2) => JSON.stringify((v.info as { ledger: unknown }).ledger).includes('"sellerDefaulted"');
+    expect(has(CURRENT_VERSION)).toBe(true);
+    expect(has(V3) || has(V2)).toBe(false);
+  });
+
+  it('every version decodes its own ledger with its own module, and VERSION_RULES.ledgerCells matches the compiled state', async () => {
+    for (const version of SUPPORTED_VERSIONS) {
+      const { sim } = await configuredEscrow(version.current ? undefined : { version });
+      const state = (sim as unknown as { state: LedgerInput }).state;
+      expect(ledgerCellCount(state)).toBe(VERSION_RULES[version.id].ledgerCells);
+      expect(decodesWith(state, version.id)).toBe(true);
+      expect(sim.view().contractVersion).toBe(version.id);
+      expect(sim.view().status).toBe('Initializing'); // configured, not finalized
+      expect(sim.view().configured.length).toBeGreaterThan(0); // fields read through the right module, not garbage
+    }
+  });
+
+  it('a v3 ledger is never read as v4 (nor the reverse), whatever the hint', async () => {
+    const old = (await configuredEscrow({ version: V3 })).sim as unknown as { state: LedgerInput };
+    const cur = (await configuredEscrow()).sim as unknown as { state: LedgerInput };
+    expect(decodesWith(old.state, 'v4')).toBe(false);
+    expect(decodesWith(cur.state, 'v3')).toBe(false);
+    expect(decodesWith(old.state, 'v3')).toBe(true);
+    expect(decodesWith(cur.state, 'v4')).toBe(true);
   });
 
   it('v2 still has the financing attestation; the current version does not', () => {
@@ -69,6 +99,18 @@ describe('detecting an escrow’s version from its on-chain circuits', () => {
     expect(detectVersion(contractConfig.deployCircuits)?.id).toBe(CURRENT_VERSION.id);
     expect(detectVersion(contractConfig.deployCircuits, 'v2')?.id).toBe('v2');
     expect(detectVersion(contractConfig.deployCircuits, 'v9')?.id).toBe(CURRENT_VERSION.id);
+  });
+
+  it('v3 and v4 register the same circuits: the ledger tells them apart when there is no vault hint', async () => {
+    expect(circuitsOf(V3)).toEqual(circuitsOf(CURRENT_VERSION));
+    const decoder = (sim: object) => (v: (typeof SUPPORTED_VERSIONS)[number]) => toEscrowView('ab'.repeat(32), (sim as unknown as { state: LedgerInput }).state, null, v.id);
+    const old = await configuredEscrow({ version: V3 });
+    const cur = await configuredEscrow();
+    const addr = 'ab'.repeat(32);
+    expect(decodeCompatible(addr, circuitsOf(V3), decoder(old.sim)).contractVersion).toBe('v3');
+    expect(decodeCompatible(addr, circuitsOf(CURRENT_VERSION), decoder(cur.sim)).contractVersion).toBe(CURRENT_VERSION.id);
+    // The vault hint wins when there is one.
+    expect(resolveVersion(addr, circuitsOf(V3), 'v3').id).toBe('v3');
   });
 
   it('circuits no supported version has: clear CONTRACT_VERSION error', () => {
@@ -132,5 +174,46 @@ describe('the current version keeps its own rules', () => {
     expect(sim.view().contingencies.Financing).toMatchObject({ submitted: true, passed: true });
     expect(ACTIONS.submitFinancing.check(sim.view(), 'lender', BigInt(sim.time))).toMatch(/no financing attestation/);
     expect(cashFinancingWaiver(sim.view())).toBe('hidden');
+  });
+});
+
+describe('seller default (v4)', () => {
+  it('sellerWithdraw records the default; the status and the notary certificate state it', async () => {
+    const { sim, pkg, casp } = await configuredEscrow();
+    expect(sim.view().sellerDefaulted).toBe(false);
+    const { seller } = await toReview(sim, pkg, casp);
+    expect(sim.view().sellerDefaulted).toBe(false);
+    await act(seller, 'seller', 'sellerWithdraw');
+    const v = sim.view();
+    expect(v.status).toBe('Refunded');
+    expect(v.sellerDefaulted).toBe(true);
+    const cert = buildCertificate(termsCrypto, v, { network: 'preview', openings: [] });
+    expect(cert.sellerDefault).toEqual({ recorded: true, defaulted: true });
+    expect(cert.lockedFunds.statement).toMatch(/recorded on-chain as defaulting/);
+  });
+
+  it('a refund the seller is not at fault for is not a default', async () => {
+    const { sim, pkg, casp } = await configuredEscrow();
+    const { buyer } = await toReview(sim, pkg, casp);
+    await act(party(sim, K.inspector, {}), 'inspector', 'submitInspection', [false, hex(0x51)]);
+    await act(buyer, 'buyer', 'cancelAndRefund');
+    expect(sim.view().status).toBe('Refunded');
+    expect(sim.view().sellerDefaulted).toBe(false);
+    const cert = buildCertificate(termsCrypto, sim.view(), { network: 'preview', openings: [] });
+    expect(cert.sellerDefault).toEqual({ recorded: true, defaulted: false });
+    expect(cert.lockedFunds.statement).not.toMatch(/defaulting/);
+  });
+
+  it('v3 and v2 escrows refund the buyer the same but record nothing (unknown, not “no”)', async () => {
+    for (const version of [V3, V2]) {
+      const { sim, pkg, casp } = await configuredEscrow({ version });
+      expect(sim.view().sellerDefaulted).toBeNull();
+      const { seller } = await toReview(sim, pkg, casp);
+      await act(seller, 'seller', 'sellerWithdraw');
+      expect(sim.view().status).toBe('Refunded');
+      expect(sim.view().sellerDefaulted).toBeNull();
+      const cert = buildCertificate(termsCrypto, sim.view(), { network: 'preview', openings: [] });
+      expect(cert.sellerDefault).toEqual({ recorded: false, defaulted: null });
+    }
   });
 });

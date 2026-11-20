@@ -8,7 +8,9 @@ export { KycAttestation, SchnorrSignature, kycMessage, kycReference,
          kycRevocationMessage, issuerRevocationMessage };
 
 // ============================================================
-// Conditional real-estate escrow with contingency settlement — VERSION 2
+// Conditional real-estate escrow with contingency settlement — VERSION 4
+// (v4 = v3 + the on-chain seller-default record, see sellerWithdraw; v3 = cash deal cleared by the
+// deposit; the text below describes the v2 loan features, which v3 and v4 keep)
 // (lender deposit, buyer top-up, loan-refusal refund term)
 //
 // v2 adds, for deals financed by a loan (FinancingMode.Deposited):
@@ -262,6 +264,11 @@ export ledger buyerWithdrew: Boolean;              // the buyer withdrew (Withdr
 export ledger penaltyDue: Boolean;                 // Withdrawn with a non-zero penalty (set by refundWithdrawal)
 export ledger penaltyPaid: Boolean;                // the penalty coin was paid to the seller
 
+// Seller default (v4): set once by sellerWithdraw, never cleared. The funds still go back to the
+// buyer; the flag is the public, notarised record that the seller backed out of the sale, so any
+// compensation is claimed under the sale agreement (the contract holds none of the seller's coins).
+export ledger sellerDefaulted: Boolean;
+
 witness localSecretKey(): Bytes<32>;
 // Openings of amountCommitment / buyerPayoutCommitment / sellerPayoutCommitment.
 witness privateTerms(): PrivateTerms;
@@ -333,6 +340,7 @@ constructor(
     buyerWithdrew = false;
     penaltyDue = false;
     penaltyPaid = false;
+    sellerDefaulted = false;
 
     applyConfig(inspector, lender, titleAgent, resolver, buyerPayout,
                 sellerPayout, amount, deadline, disputeEnd, policy);
@@ -1186,7 +1194,8 @@ export circuit cancelAndRefund(): [] {
     lifecycleRound.increment(1);
 }
 
-// The seller backs out voluntarily: releases the buyer, who is refunded.
+// The seller backs out voluntarily: releases the buyer, who is refunded. From v4 this also records
+// the seller's default on the ledger (sellerDefaulted), which the notary certificate states.
 export circuit sellerWithdraw(): [] {
     assert(
         status == EscrowStatus.Funded ||
@@ -1195,6 +1204,7 @@ export circuit sellerWithdraw(): [] {
         "Seller cannot withdraw in current state"
     );
     onlySeller();
+    sellerDefaulted = true;
     status = EscrowStatus.Refunded;
     lifecycleRound.increment(1);
 }

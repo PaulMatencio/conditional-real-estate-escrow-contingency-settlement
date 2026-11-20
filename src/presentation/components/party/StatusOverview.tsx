@@ -55,6 +55,11 @@ export function StatusOverview({ view, now, compact = false }: { view: EscrowVie
           ))}
           {!PATH.includes(view.status) && <li className="rounded-full border border-warn/50 bg-warn/10 px-2 py-0.5 text-warn">{view.status}</li>}
         </ol>
+        {view.sellerDefaulted === true && (
+          <div className="mb-3">
+            <Alert tone="bad">{t('status.sellerDefaulted')}</Alert>
+          </div>
+        )}
         <div className="mb-3">
           <AuthorityBadge maintenance={view.maintenance} />
         </div>

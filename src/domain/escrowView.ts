@@ -129,7 +129,7 @@ export function authorityLevel(m: MaintenanceStatus | null | undefined): Authori
  * Contract versions this dApp supports (CLAUDE.md "Backward compatibility after a contract upgrade"). Each escrow keeps
  * the version it was deployed with, and the rules that mirror the contract follow that version.
  */
-export type ContractVersionId = 'v2' | 'v3';
+export type ContractVersionId = 'v2' | 'v3' | 'v4';
 
 /** What differs between supported contract versions, for the rules that mirror the contract (lifecycle.ts). */
 export interface VersionRules {
@@ -138,14 +138,26 @@ export interface VersionRules {
    * the buyer's deposit clears it: no lender, nothing to attest or waive.
    */
   cashFinancingAttested: boolean;
+  /**
+   * From v4 `sellerWithdraw` also sets the ledger flag `sellerDefaulted`, which the status card and the notary certificate
+   * state. v3 and v2 escrows do not record it: the buyer is refunded all the same, but nothing says the seller backed out.
+   */
+  recordsSellerDefault: boolean;
+  /**
+   * Number of cells in the contract's ledger state tree for this version (the compiler places fields in a tree, and
+   * adding one ledger field MOVES other fields: v4's layout is not v3's plus one). It tells the versions apart when
+   * they register the same circuits (v3 and v4). tests/contractVersions.test.ts checks it against each compiled module.
+   */
+  ledgerCells: number;
 }
 
 export const VERSION_RULES: Record<ContractVersionId, VersionRules> = {
-  v2: { cashFinancingAttested: true },
-  v3: { cashFinancingAttested: false }
+  v2: { cashFinancingAttested: true, recordsSellerDefault: false, ledgerCells: 68 },
+  v3: { cashFinancingAttested: false, recordsSellerDefault: false, ledgerCells: 68 },
+  v4: { cashFinancingAttested: false, recordsSellerDefault: true, ledgerCells: 69 }
 };
 
-export const rulesOf = (v: { contractVersion?: ContractVersionId }): VersionRules => VERSION_RULES[v.contractVersion ?? 'v3'] ?? VERSION_RULES.v3;
+export const rulesOf = (v: { contractVersion?: ContractVersionId }): VersionRules => VERSION_RULES[v.contractVersion ?? 'v4'] ?? VERSION_RULES.v4;
 
 export interface EscrowView {
   contractAddress: string;
@@ -184,6 +196,11 @@ export interface EscrowView {
   };
   financing: FinancingState;
   coolingOff: CoolingOffState;
+  /**
+   * v4: the seller withdrew from the sale (`sellerWithdraw`); permanent. Null when this escrow's contract version does
+   * not record it (v3, v2): unknown, not "no".
+   */
+  sellerDefaulted: boolean | null;
   closingDeadline: bigint;
   disputeDeadline: bigint;
   kycIssuers: { issuerId: string; publicKey: { x: string; y: string } }[];
