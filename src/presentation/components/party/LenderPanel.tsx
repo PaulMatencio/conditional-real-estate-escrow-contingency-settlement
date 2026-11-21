@@ -21,7 +21,7 @@ import { OtherEscrowPrompt, type PendingImport } from './OtherEscrowPrompt';
  * loan amount, its payout key, the refund term), checks it against the four on-chain commitments, then funds the loan
  * (that deposit IS its approval), refuses it, withdraws it after the loan offer expiry, or claims it back on an unwind.
  */
-export function LenderTermsCard() {
+export function LenderTermsCard({ importOnly = false }: { importOnly?: boolean } = {}) {
   const { t } = useT();
   const { record, updateRecord, updateRecordAt, switchEscrow, view, identity, identities, contractAddress } = useEscrow();
   const { fmt } = useAmount();
@@ -29,7 +29,8 @@ export function LenderTermsCard() {
   const [pending, setPending] = useState<PendingImport | null>(null);
   const [pass, setPass] = useState('');
   const [remove, setRemove] = useState(false);
-  const pkg = record.lenderTerms;
+  // importOnly (archived escrow's page): only the import, never the archived escrow's package.
+  const pkg = importOnly ? undefined : record.lenderTerms;
   const check = pkg && view ? checkLenderPackage(termsCrypto, pkg, view) : null;
 
   const importFile = async (f: File) => {

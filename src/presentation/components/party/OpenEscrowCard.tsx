@@ -6,11 +6,10 @@ import { Archive, UserPlus } from 'lucide-react';
 import { isArchivedEscrow } from '@/application/escrowDirectory';
 import { displayLabel } from '@/domain/escrowMeta';
 import { shortHex } from '@/domain/hex';
-import { isAttestorRole } from '@/domain/assignment';
 import { PARTY_ROLES, ROLE_SLUG, type PartyRole } from '@/domain/roles';
 import { useEscrow } from '../../providers/EscrowProvider';
 import { useT, type MessageKey } from '../../i18n';
-import { Alert, Badge, Card, Field, Mono } from '../ui';
+import { Alert, Badge, Card, Field } from '../ui';
 
 type PageRole = Exclude<PartyRole, 'admin'>;
 const PAGE_ROLES = PARTY_ROLES.filter((r): r is PageRole => r !== 'admin');
@@ -23,7 +22,7 @@ const PAGE_ROLES = PARTY_ROLES.filter((r): r is PageRole => r !== 'admin');
 export function OpenEscrowCard({ role }: { role: PageRole }) {
   const { t } = useT();
   const router = useRouter();
-  const { directory, contractAddress, setContractAddress, saveMeta, mode, identity } = useEscrow();
+  const { directory, contractAddress, setContractAddress, saveMeta, mode } = useEscrow();
   const [err, setErr] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const roleName = (r: PageRole) => t(`nav.${ROLE_SLUG[r]}` as MessageKey);
@@ -55,14 +54,6 @@ export function OpenEscrowCard({ role }: { role: PageRole }) {
             ))}
           </select>
         </Field>
-        {/* The envelope key must stay reachable here: the admin needs it to seal the next escrow's terms for this browser. */}
-        {isAttestorRole(role) ? null : identity ? (
-          <Field label={t('terms.myEnvelopeKey')} hint={t('terms.myEnvelopeKeyHint')}>
-            <Mono value={identity.publicKey} />
-          </Field>
-        ) : (
-          <Alert tone="warn">{t('terms.noIdentity')}</Alert>
-        )}
         <Link href="/join" className="btn-ghost inline-flex items-center gap-2">
           <UserPlus size={16} aria-hidden /> {t('archived.join')}
         </Link>

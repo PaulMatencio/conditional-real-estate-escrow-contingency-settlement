@@ -16,14 +16,15 @@ import { OtherEscrowPrompt, type PendingImport } from './OtherEscrowPrompt';
  * Private Terms Vault for one party (FR-TERMS-03..06): import the package (plain, passphrase-sealed or an X25519
  * envelope addressed to this browser), check it against the ledger, back it up, hand out single openings, erase.
  */
-export function TermsPanel({ canBackup = true }: { canBackup?: boolean }) {
+export function TermsPanel({ canBackup = true, importOnly = false }: { canBackup?: boolean; importOnly?: boolean }) {
   const { t } = useT();
   const { record, updateRecord, updateRecordAt, switchEscrow, view, identity, identities, eraseLocal, contractAddress } = useEscrow();
   const [pending, setPending] = useState<PendingImport | null>(null);
   const [msg, setMsg] = useState<{ tone: 'ok' | 'bad' | 'warn'; text: string } | null>(null);
   const [pass, setPass] = useState('');
   const [erase, setErase] = useState(false);
-  const pkg = record.terms;
+  // importOnly (archived escrow's page): only the import, never the archived escrow's package.
+  const pkg = importOnly ? undefined : record.terms;
   const check = pkg && view ? checkTermsAgainstLedger(termsCrypto, pkg, view) : null;
 
   const importFile = async (f: File) => {
