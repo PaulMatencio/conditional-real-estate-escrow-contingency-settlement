@@ -47,7 +47,8 @@ export function AssignmentPanel({ role }: { role: AttestorRole }) {
     const stored =
       notice ??
       createAssignment({ contractAddress: address, role, roleId: expected, network: networkConfig.networkId, closingDeadline: view.closingDeadline, disputeDeadline: view.disputeDeadline, issuedAt: Date.now() });
-    await updateRecordAt(address, (r) => ({ ...r, assignment: stored }));
+    // An assignment for an archived escrow takes it out of the archive: its page is the full page again.
+    await updateRecordAt(address, (r) => ({ ...r, assignment: stored, meta: r.meta?.archived ? { ...r.meta, archived: false } : r.meta }));
     await switchEscrow(address);
   };
 

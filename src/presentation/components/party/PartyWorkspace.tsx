@@ -56,6 +56,8 @@ export function PartyWorkspace({ role: initial }: { role: Exclude<PartyRole, 'ad
             {error}
           </Alert>
         )}
+        {/* Attestors receive the next escrow as a sealed assignment notice: the import stays available here. */}
+        {isAttestorRole(initial) && <AssignmentPanel role={initial} />}
         <OpenEscrowCard role={initial} />
       </main>
     );
