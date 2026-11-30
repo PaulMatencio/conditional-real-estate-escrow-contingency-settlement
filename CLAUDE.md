@@ -2,7 +2,7 @@
 
 Conditional real-estate escrow with contingency settlement on Midnight, **preview** network. The Compact contract
 lives in `contract/`; the dApp (Next.js, TypeScript, clean architecture) in `src/`. Branch `feature/v2-dapp`: the dApp
-deploys **contract v4** (v3 + the on-chain seller-default record) and keeps escrows deployed with **contract v3** (cash deal cleared by the deposit) and **v2** working (v1 dApp is tagged `v1.0-dapp`).
+deploys **contract v4** (v3 + the on-chain seller-default record) and keeps escrows deployed with **contract v3** (cash deal cleared by the deposit) and **v2** working (v1 dApp is tagged `v1.0-dapp`; v1 escrows are **not** supported and show as "older contract version").
 
 ## Architecture & Tech Stack
 
@@ -168,9 +168,19 @@ with the new dApp. The "older contract version" refusal above is only for versio
   copy) and its compiler output in `contract/managed/escrow-v<N>/` (full ZK build), listed in `midnight.config.json`
   `contract.previousVersions` and registered in `src/infrastructure/contract/versions.ts`. The `/zk` route serves
   keys per version (`/zk/escrow-v<N>/...`). Freeze the source **before** changing the contract.
+- **Lock every supported version's verifier keys.** An escrow only opens if the dApp's build of its version has
+  byte-identical verifier keys to the ones on-chain. Compilation is deterministic, so keys change only when a version's
+  source or compiler changes, which breaks every escrow already deployed with it (v1 escrows, and v2 escrows deployed
+  before the cooling-off change, were lost this way). `contract/verifier-keys.lock.json` holds SHA-256 of every key per
+  version id; `tests/verifierKeysLock.test.ts` (and `npm run keys:check`) fails on any drift. Never change the source of
+  a version that has deployed escrows, including the current one: make a new version. `npm run keys:lock` adds a new
+  version's entry; `--force <id>` rewrites one only before any escrow of it exists. Freezing the current version into
+  `managed/escrow-v<N>` keeps its keys, so its lock entry stays valid.
 - **Detect the version from the chain.** Identify a deployed escrow's version from its on-chain verifier keys /
   circuit set (and `VaultRecord.meta.build` when present). Versions with the same circuits (v3 and v4) are told apart by
-  the vault's version hint, then by the ledger state's cell count and whether it decodes (`resolveVersion` probe, `VERSION_RULES.ledgerCells`). Then load that version's module, keys, ledger decoder,
+  the vault's version hint, then by the ledger state's cell count and whether it decodes (`resolveVersion` probe, `VERSION_RULES.ledgerCells`). Before midnight-js is called, `verifyVersionKeys` (`keyCheck.ts`) confirms the version by comparing every registered
+  circuit's on-chain verifier key with the version's own (falling back to another fitting version); no match ⇒ the
+  clean `CONTRACT_VERSION` error. Then load that version's module, keys, ledger decoder,
   witnesses and `callArgs`. Never decode or call an escrow with another version's layout.
 - **Ledger layouts differ between versions.** The compiler places ledger fields in a tree, so adding one field MOVES
   others (v4's `sellerDefaulted` shifted v3's fields). Never read an escrow with another version's `ledger()`: decode with

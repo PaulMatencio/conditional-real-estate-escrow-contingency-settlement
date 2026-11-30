@@ -79,19 +79,26 @@ export function circuitsOf(v: ContractVersion = CURRENT_VERSION): string[] {
   return c;
 }
 
+/** Supported versions (newest first) whose circuits include every on-chain circuit, by name only. */
+export function fittingVersions(onChain: Iterable<string>): ContractVersion[] {
+  const ops = [...onChain];
+  return SUPPORTED_VERSIONS.filter((v) => {
+    const all = circuitsOf(v);
+    return ops.every((c) => all.includes(c));
+  });
+}
+
 /**
  * The version of a deployed escrow, from the circuits registered on-chain. An escrow's circuits are always a subset
  * of its version's. When several versions fit (a staged deploy still registering its circuits), `hint` (the version
  * recorded in the vault at deploy) decides, then `probe` (true when the escrow's ledger decodes with that version's
  * layout: how a v3 escrow is told from a v4 one, which have the same circuits), then an exact match, then the current
  * version (the only one deployed now). Null: no supported version has these circuits.
+ * Names only: before calling midnight-js, `verifyVersionKeys` (keyCheck.ts) confirms the version by verifier key.
  */
 export function detectVersion(onChain: Iterable<string>, hint?: string | null, probe?: (v: ContractVersion) => boolean): ContractVersion | null {
   const ops = [...onChain];
-  const fits = SUPPORTED_VERSIONS.filter((v) => {
-    const all = circuitsOf(v);
-    return ops.every((c) => all.includes(c));
-  });
+  const fits = fittingVersions(ops);
   if (fits.length <= 1) return fits[0] ?? null;
   const hinted = fits.find((v) => v.id === hint);
   if (hinted) return hinted;

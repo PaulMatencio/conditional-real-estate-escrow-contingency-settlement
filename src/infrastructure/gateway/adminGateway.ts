@@ -12,6 +12,7 @@ import { sharedVault, vaultSigningKeys } from '../storage/vaultInstance';
 import { LedgerTransaction, SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
 import { operationNames, readContractState, type ChainContractState } from '../contract/chainState';
 import { olderContractError, resolveVersion } from '../contract/compat';
+import { verifyVersionKeys, type KeyedState } from '../contract/keyCheck';
 import { CURRENT_VERSION, type ContractVersion } from '../contract/versions';
 import { AppError, compactText, deepMessage } from '@/domain/errors';
 import { bytesToHex, hex32ToBytes } from '@/domain/hex';
@@ -103,13 +104,23 @@ export class AdminGateway {
     // The escrow's own contract version (an unsupported one: clear error, nothing changed).
     const st = await readContractState(providers.publicDataProvider, address);
     const probe = st ? (v: ContractVersion) => decodesWith(st.data as unknown as LedgerInput, v.id) : undefined;
-    const version = resolveVersion(address, have, hint, probe);
+    const named = resolveVersion(address, have, hint, probe);
+    // Same circuit names are not the same build: confirm by verifier key before midnight-js (clean error otherwise).
+    const version = st
+      ? await verifyVersionKeys(address, st as unknown as KeyedState, have, named, (v, c) => providersFor(providers, v).zkConfigProvider.getVerifierKey(c) as unknown as Promise<Uint8Array>)
+      : named;
     const all = allCircuitIds(version);
     const subset = all.every((c) => have.has(c)) ? undefined : all.filter((c) => have.has(c));
-    const found = (await (findDeployedContract as unknown as (p: unknown, o: unknown) => Promise<Found>)(providersFor(providers, version), {
-      contractAddress: address,
-      compiledContract: makeCompiledContract(getSecretKey, subset, {}, version)
-    })) as Found;
+    let found: Found;
+    try {
+      found = (await (findDeployedContract as unknown as (p: unknown, o: unknown) => Promise<Found>)(providersFor(providers, version), {
+        contractAddress: address,
+        compiledContract: makeCompiledContract(getSecretKey, subset, {}, version)
+      })) as Found;
+    } catch (e) {
+      if ((e as { name?: string } | null)?.name === 'ContractTypeError') throw olderContractError(address, [], 'its verifier keys differ from this build', e);
+      throw e;
+    }
     return { found, version };
   }
 

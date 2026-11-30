@@ -16,7 +16,8 @@ import { indexerHttpUrl, networkConfig } from '../config/network';
 import { contractArgs, witnessInputs } from '../contract/callArgs';
 import { allCircuitIds, makeCompiledContract } from '../contract/compiled';
 import { operationNames, readContractState } from '../contract/chainState';
-import { decodeCompatible, resolveVersion } from '../contract/compat';
+import { decodeCompatible, olderContractError, resolveVersion } from '../contract/compat';
+import { verifyVersionKeys, type KeyedState } from '../contract/keyCheck';
 import type { ContractVersion } from '../contract/versions';
 import { decodesWith, maintenanceOf, toEscrowView, type LedgerInput } from '../contract/view';
 import type { PrivateInputs } from '../contract/witnesses';
@@ -87,7 +88,11 @@ export class PartyGateway implements EscrowPartyGateway {
     // The escrow's own contract version; an unsupported one is refused clearly, before midnight-js.
     const st = await readContractState(this.providers.publicDataProvider, this.contractAddress);
     const probe = st ? (v: ContractVersion) => decodesWith(st.data as unknown as LedgerInput, v.id) : undefined;
-    const version = resolveVersion(this.contractAddress, have, this.versionHint, probe);
+    const named = resolveVersion(this.contractAddress, have, this.versionHint, probe);
+    // Same circuit names are not the same build: confirm by verifier key before midnight-js (clean error otherwise).
+    const version = st
+      ? await verifyVersionKeys(this.contractAddress, st as unknown as KeyedState, have, named, (v, c) => providersFor(this.providers, v).zkConfigProvider.getVerifierKey(c) as unknown as Promise<Uint8Array>)
+      : named;
     this.version = version;
     const all = allCircuitIds(version);
     const subset = all.every((c) => have.has(c)) ? undefined : all.filter((c) => have.has(c));
@@ -100,7 +105,12 @@ export class PartyGateway implements EscrowPartyGateway {
       lenderTerms: () => (self.current.lenderTerms ?? fail('the lender terms'))(),
       penaltyCoin: () => (self.current.penaltyCoin ?? fail('the penalty coin'))()
     }, version);
-    this.found = (await (findDeployedContract as unknown as (p: unknown, o: unknown) => Promise<Found>)(providersFor(this.providers, version), { contractAddress: this.contractAddress, compiledContract: compiled })) as Found;
+    try {
+      this.found = (await (findDeployedContract as unknown as (p: unknown, o: unknown) => Promise<Found>)(providersFor(this.providers, version), { contractAddress: this.contractAddress, compiledContract: compiled })) as Found;
+    } catch (e) {
+      if ((e as { name?: string } | null)?.name === 'ContractTypeError') throw olderContractError(this.contractAddress, [], 'its verifier keys differ from this build', e);
+      throw e;
+    }
     return this.found;
   }
 

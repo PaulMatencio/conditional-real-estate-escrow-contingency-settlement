@@ -14,7 +14,9 @@
     "compile:contract": "node scripts/compile.mjs",
     "generate:sdk": "node scripts/generate-sdk.mjs",
     "check:contract": "node scripts/check-contract.mjs",
-    "verify:admin-key": "node scripts/verify-admin-key.mjs"
+    "verify:admin-key": "node scripts/verify-admin-key.mjs",
+    "keys:lock": "node scripts/lock-verifier-keys.mjs",
+    "keys:check": "node scripts/lock-verifier-keys.mjs --check"
   },
   "dependencies": {
     "@midnight-ntwrk/compact-js": "3.0.0",
