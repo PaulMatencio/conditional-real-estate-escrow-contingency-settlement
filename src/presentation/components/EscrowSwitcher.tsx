@@ -44,6 +44,10 @@ const statusTone = (s: string | undefined) =>
           ? 'warn'
           : 'accent';
 
+/** When the record was made: at deploy for escrows deployed here, at import / open-by-address otherwise (local time). */
+const whenAdded = (ms: number | undefined, locale: string) =>
+  ms ? new Date(ms).toLocaleString(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+
 const ago = (ms: number | undefined) => {
   if (!ms) return '—';
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -59,7 +63,7 @@ const ago = (ms: number | undefined) => {
  * registry: names are local, encrypted, and travel to the other parties only inside the encrypted terms packages.
  */
 export function EscrowSwitcher({ compact = false }: { compact?: boolean } = {}) {
-  const { t } = useT();
+  const { t, locale } = useT();
   const path = usePathname() ?? '/';
   const { directory, vaultUnlocked, contractAddress, view, sim, switchEscrow, saveMeta, mode } = useEscrow();
   const [open, setOpen] = useState(false);
@@ -238,8 +242,9 @@ export function EscrowSwitcher({ compact = false }: { compact?: boolean } = {}) 
                       <span className="mono w-20 shrink-0 text-xs text-accent">{runs[e.address] ?? '—'}</span>
                       <span className="min-w-0 flex-1">
                         <span className={`block truncate text-sm font-medium ${e.meta?.label ? 'text-white' : 'text-slate-300'}`}>{displayLabel(e.address, e.meta)}</span>
-                        <span className="mono block truncate text-xs text-slate-500">
+                        <span className="mono block truncate text-xs text-slate-500" title={whenAdded(e.meta?.createdAt, locale) ? `${t(e.meta?.source === 'deployed' ? 'dir.deployedOn' : 'dir.addedOn')} ${whenAdded(e.meta?.createdAt, locale)}` : undefined}>
                           {shortHex(e.address, 6, 4)} · {e.meta?.network ?? '—'}
+                          {whenAdded(e.meta?.createdAt, locale) ? ` · ${t(e.meta?.source === 'deployed' ? 'dir.deployedOn' : 'dir.addedOn')} ${whenAdded(e.meta?.createdAt, locale)}` : ''}
                           {e.meta?.tags?.length ? ` · ${e.meta.tags.join(', ')}` : ''}
                         </span>
                       </span>

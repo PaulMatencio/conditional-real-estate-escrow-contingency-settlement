@@ -5,7 +5,7 @@
 # (it proves the contract's ZKIR v3 circuits and the wallet's v2 ones; proof-server 8.x answers "Unsupported ZKIR version").
 services:
   proof-server:
-    image: 'midnightntwrk/proof-server:9.0.1'
+    image: 'midnightntwrk/proof-server:9.0.2'
     command: ['midnight-proof-server', '-v']
     ports:
       - '127.0.0.1:6300:6300'
