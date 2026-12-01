@@ -6,7 +6,7 @@
  */
 import { findDeployedContract, withContractScopedTransaction } from '@midnight-ntwrk/midnight-js-contracts';
 import { Transaction, ZswapChainState } from '@midnightntwrk/ledger-v9';
-import type { CallMaterial, CallReceipt, CircuitArgs, DepositCircuit, EscrowPartyGateway } from '@/application/partyPorts';
+import type { CallMaterial, CallReceipt, CircuitArgs, DepositCircuit, EscrowPartyGateway, NodeAuthorityRead } from '@/application/partyPorts';
 import { AppError } from '@/domain/errors';
 import type { EscrowView } from '@/domain/escrowView';
 import { bytesToHex, hexToBytes } from '@/domain/hex';
@@ -25,6 +25,7 @@ import { providersFor, type AppProviders } from '../wallet/providers';
 import type { WalletSession } from '../wallet/connector';
 import { describeError, AdminGateway } from './adminGateway';
 import { IndexerChainHistory } from '../indexer/chainHistorySource';
+import { readNodeAuthority } from '../node/nodeAuthority';
 
 /**
  * The escrow's successful deposit transaction, read from the public chain history. Lets a party who did not deposit
@@ -73,6 +74,11 @@ export class PartyGateway implements EscrowPartyGateway {
     /** The contract version recorded for this escrow in the vault, if any (decides during a staged deploy). */
     private readonly versionHint: string | null = null
   ) {}
+
+  /** The maintenance authority as the node reports it (cross-check of the indexer's, before accepting or depositing). */
+  nodeAuthority(): Promise<NodeAuthorityRead> {
+    return readNodeAuthority(this.contractAddress);
+  }
 
   setPayeeEncryptionKeys(keys: Record<string, string>): void {
     this.payeeKeys = new Map(Object.entries(keys).map(([k, v]) => [k.toLowerCase(), v.toLowerCase()]));

@@ -72,7 +72,8 @@ tests/                            vitest suites + helpers/fixtures.ts (configure
   bundles). Nothing secret in plain `localStorage`, URLs, query strings, logs or server requests (NFR-07: never log an
   error object from a circuit call, it can carry witnesses).
 - The **maintenance-authority key is never sent over the network**. The strongest option is kept: renounce the
-  authority once every circuit is registered (contract immutable); deposits are blocked while it is active.
+  authority once every circuit is registered (contract immutable); accepting the terms and every deposit are blocked
+  while it is active, and only allowed once the node confirms the indexer's "immutable" (`authorityCrossCheck`).
 - **Proofs only from the local proof server** (`http://127.0.0.1:6300`, `npm run proof-server:start`).
 - CASP officer / notary tokens stay **server-side** in `.env.local` (read by `src/app/api/casp/[...path]/route.ts`).
   **`.env.local` is never committed** (ignored by `.env.*` in `.gitignore`).

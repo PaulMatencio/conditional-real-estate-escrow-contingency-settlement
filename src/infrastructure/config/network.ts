@@ -5,6 +5,12 @@ export interface NetworkConfig {
   indexer: string;
   indexerWS: string;
   nodeRpc: string;
+  /**
+   * Before a party accepts the terms or deposits, the pre-flight confirms with the node (`nodeRpc`) that the contract is
+   * immutable, as the indexer reports. "required" (default): blocked when the node cannot be read; "warn": a warning
+   * only; "off": no cross-check.
+   */
+  authorityCrossCheck?: 'required' | 'warn' | 'off';
   proofServer: string;
   faucet: string;
   explorer: string;
@@ -56,4 +62,13 @@ export const explorerContractUrl = (addr: string) => `${networkConfig.explorer}/
  * (see src/app/api/indexer/route.ts), so indexer error responses are never misreported as CORS failures. On the
  * server and in tests, the indexer itself. WebSocket subscriptions keep using `networkConfig.indexerWS` directly.
  */
+/**
+ * JSON-RPC endpoint of the configured node as the browser should call it: the same-origin `/api/node` proxy (see
+ * src/app/api/node/route.ts), which forwards only `midnight_contractState`. On the server and in tests, the node itself.
+ */
+/** The only node JSON-RPC method the dApp calls (and the `/api/node` proxy forwards). */
+export const NODE_STATE_METHOD = 'midnight_contractState';
+
+export const nodeRpcHttpUrl = (): string => (typeof window !== 'undefined' ? `${window.location.origin}/api/node` : networkConfig.nodeRpc);
+
 export const indexerHttpUrl = (): string => (typeof window !== 'undefined' ? `${window.location.origin}/api/indexer` : networkConfig.indexer);

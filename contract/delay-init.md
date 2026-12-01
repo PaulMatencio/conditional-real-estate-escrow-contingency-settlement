@@ -155,7 +155,11 @@ The deploy creates a **contract maintenance authority**: a signing key that can 
    - *Maintenance authority active* — a key can still change the rules;
    - *Danger* — threshold 0 (anyone could change the rules).
 
-   The pre-flight **blocks `depositToEscrow`** while the authority is active and **warns** on `acceptConfiguration`. The notary certificate records the authority level, committee size, threshold and counter.
+   The pre-flight **blocks `acceptConfiguration`, `depositToEscrow`, `depositTopUp` and `depositLoan`** while the authority is active (`AUTHORITY_GUARDED` in `partyService.ts`). The notary certificate records the authority level, committee size, threshold and counter.
+
+   The contract cannot read its own maintenance authority, so this check lives in the party's own client: it protects the party running it, not someone using another client.
+
+   **Second source (node cross-check).** The status is read from the indexer. Before any of those four circuits, the pre-flight also asks the node (`midnight_contractState` through the same-origin `/api/node` proxy, which forwards nothing else) and only goes ahead when the node reports the contract immutable too. Mode in `midnight.config.json` `authorityCrossCheck`: `required` (default: blocked if the node cannot be read), `warn`, or `off`. Simulator Mode has no node and skips it.
 3. **The key is stored only in the encrypted vault.** It is no longer written to plain `localStorage`:
    - the deploy requires an unlocked vault, and the key midnight-js creates is saved encrypted in the contract's vault record;
    - keys midnight-js invents when opening a contract (it does so whenever none is stored) stay in memory and are never persisted;

@@ -9,7 +9,7 @@ import { authorityLevel, isFullyConfigured, rulesOf, type EscrowView } from '@/d
 import { ACTIONS, needsSecondCoin, type PartyCircuit } from '@/domain/lifecycle';
 import type { Caller } from '@/domain/roles';
 import type { VaultRecord } from './partyPorts';
-import type { CallMaterial, CallReceipt, CircuitArgs, EscrowPartyGateway } from './partyPorts';
+import type { CallMaterial, CallReceipt, CircuitArgs, EscrowPartyGateway, NodeAuthorityRead } from './partyPorts';
 import { assertTermsMatch, checkLenderPackage, precheckAttestation, type TermsCrypto } from './termsService';
 import { withTxLog, type TxLogger } from './txLog';
 
@@ -34,6 +34,37 @@ export interface Preflight {
   warnings: string[];
 }
 
+/**
+ * Circuits by which a party commits to the rules (accepting the terms) or puts funds into the contract. They are
+ * refused while the maintenance authority is active, and only allowed once a second source (the node) confirms
+ * what the indexer reports: the contract is immutable. The contract itself cannot check its own authority, so this
+ * check protects the party running it, in its own client.
+ */
+export const AUTHORITY_GUARDED: ReadonlySet<PartyCircuit> = new Set<PartyCircuit>(['acceptConfiguration', 'depositToEscrow', 'depositTopUp', 'depositLoan']);
+
+/** Compares the indexer's "immutable" with the node's answer; adds a problem (or a warning) when they do not agree. */
+async function crossCheckAuthority(gateway: EscrowPartyGateway, problems: string[], warnings: string[]): Promise<void> {
+  if (!gateway.nodeAuthority) return; // Simulator Mode: no chain, nothing to cross-check.
+  const n = await gateway.nodeAuthority().catch((e): NodeAuthorityRead => ({ kind: 'unavailable', reason: (e as Error).message, required: true }));
+  if (n.kind === 'disabled') return;
+  if (n.kind === 'unavailable') {
+    const msg = `Could not confirm with the node that the contract is immutable (${n.reason}). The indexer reports it immutable, but that is a single source.`;
+    if (n.required) problems.push(`${msg} Try again in a moment.`);
+    else warnings.push(msg);
+    return;
+  }
+  if (!n.maintenance) {
+    problems.push('The node does not know this contract, while the indexer reports it. Do not commit funds: check the contract address and the network.');
+    return;
+  }
+  const level = authorityLevel(n.maintenance);
+  if (level !== 'immutable') {
+    problems.push(
+      `The indexer reports the contract as immutable but the node reports its maintenance authority as ${level} (threshold ${n.maintenance.threshold}, ${n.maintenance.committeeSize} key(s)). Do not commit funds until both agree.`
+    );
+  }
+}
+
 /** Everything that can be checked locally before proving. Never throws; the UI shows the list. */
 export async function preflight<C extends PartyCircuit>(ctx: PartyContext, view: EscrowView, caller: Caller, circuit: C, args: CircuitArgs[C], nowSec: bigint): Promise<Preflight> {
   const problems: string[] = [];
@@ -50,10 +81,9 @@ export async function preflight<C extends PartyCircuit>(ctx: PartyContext, view:
   // Recommendation 3: parties see whether someone can still change the rules before committing to them.
   const authority = authorityLevel(view.maintenance);
   if (authority === 'open') problems.push('The contract maintenance authority has threshold 0: anyone could change the rules. Do not use this contract.');
-  if (authority === 'controlled') {
-    const msg = 'The contract maintenance authority is still active: its key holder can change the contract rules. Ask the admin to renounce it (contract immutable) first.';
-    if (circuit === 'depositToEscrow') problems.push(msg);
-    else if (circuit === 'acceptConfiguration') warnings.push(msg);
+  if (AUTHORITY_GUARDED.has(circuit)) {
+    if (authority === 'controlled') problems.push('The contract maintenance authority is still active: its key holder can change the contract rules. Ask the admin to renounce it (contract immutable) first.');
+    else if (authority === 'immutable') await crossCheckAuthority(ctx.gateway, problems, warnings);
   }
 
   if (spec.witnesses.includes('privateTerms') || circuit === 'acceptConfiguration') {

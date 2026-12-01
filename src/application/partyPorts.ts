@@ -4,7 +4,7 @@
  *  - CaspGateway: the eu-counterparty-simulator CASP REST API (through the dApp's same-origin proxy);
  *  - Vault: the encrypted, client-side store of private material (FR-TERMS-04/06, NFR-06).
  */
-import type { ContingencyName, EscrowView } from '@/domain/escrowView';
+import type { ContingencyName, EscrowView, MaintenanceStatus } from '@/domain/escrowView';
 import type { PartyCircuit } from '@/domain/lifecycle';
 import type { AttestationBundle, LenderPackage, RevocationBundle, TermsPackage, WireSignature } from '@/domain/terms';
 import type { TxReceipt } from '@/domain/escrow';
@@ -107,7 +107,23 @@ export interface EscrowPartyGateway {
   setPayeeEncryptionKeys?(keys: Record<string, string>): void;
   /** Wallet Mode: the connected wallet's shielded encryption public key (hex), to hand to whoever pays it. */
   walletEncryptionKey?(): Promise<string | null>;
+  /**
+   * Wallet Mode: the maintenance authority as the node reports it, a second source next to the indexer's `readView()`.
+   * The pre-flight compares both before a party accepts the terms or puts funds in. Never throws.
+   */
+  nodeAuthority?(): Promise<NodeAuthorityRead>;
 }
+
+/**
+ * The maintenance authority read from the node (midnight_contractState):
+ *  - read: the node's answer (`maintenance` null when the node does not know the contract);
+ *  - unavailable: the node could not be reached or its answer not decoded; `required` says whether that blocks;
+ *  - disabled: the cross-check is turned off (midnight.config.json `authorityCrossCheck: "off"`).
+ */
+export type NodeAuthorityRead =
+  | { kind: 'read'; maintenance: MaintenanceStatus | null }
+  | { kind: 'unavailable'; reason: string; required: boolean }
+  | { kind: 'disabled' };
 
 // ------------------------------------------------------------------ CASP
 
